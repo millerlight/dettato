@@ -205,8 +205,9 @@ packaging/build-windows-wine.sh --offline
 ```
 
 Both Windows build paths create the console and windowed executables, smoke-test them with a short CPU transcription,
-and zip the complete folder. The Wine build also executes that test under Wine; a release should still get a final
-launch on native Windows.
+and zip the complete folder. The Wine build executes the CLI/CPU test under Wine. Wine 11 lacks Windows' system
+`icuuc.dll`, so the Qt window itself cannot be launched there; a release still needs a GUI launch on native Windows
+10/11, where this system component is present.
 
 The native scripts build in `.venv-pack/`; the Wine helper uses its own `.wine-pack/` prefix. All of them install a
 **CPU-only** PyTorch there, so a CUDA or ROCm install on the build machine never ends up in the file that gets distributed. These portable bundles run on CPU; use a

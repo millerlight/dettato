@@ -54,7 +54,22 @@ fi
 winpy -m pip install --upgrade pip
 winpy -m pip install --index-url https://download.pytorch.org/whl/cpu torch
 winpy -m pip install -e '.[gui]' pyinstaller
-winpy 'packaging\make_icons.py'
+
+# Qt6Core imports Windows' system icuuc.dll. Wine 11 does not provide it, although Windows 10/11 does.
+# Do not execute Qt in Wine just to paint the icons: Linux Qt produces the same PNG/ICO build products.
+HOST_PY=
+for candidate in .venv-pack/bin/python .venv/bin/python; do
+    if [[ -x "$candidate" ]] && "$candidate" -c 'import PySide6' >/dev/null 2>&1; then
+        HOST_PY="$candidate"
+        break
+    fi
+done
+if [[ -n "$HOST_PY" ]]; then
+    "$HOST_PY" packaging/make_icons.py
+elif [[ ! -f packaging/icon.png || ! -f packaging/icon.ico ]]; then
+    echo "need Linux PySide6 in .venv-pack/.venv to make icons (or pre-existing packaging/icon.{png,ico})" >&2
+    exit 1
+fi
 if [[ $OFFLINE -eq 1 ]]; then
     # Reuse the Linux HF cache when available; the copied files are ordinary, platform-independent safetensors.
     if [[ -x .venv/bin/python ]]; then
