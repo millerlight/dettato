@@ -3,14 +3,22 @@
 #
 #   packaging/build-windows-wine.sh           # downloads weights on the target's first start
 #   packaging/build-windows-wine.sh --offline # carries the four models inside the bundle
+#   packaging/build-windows-wine.sh --gpu     # NVIDIA variant: CUDA torch inside, own Windows venv
 #
-# Output: packaging/dist-windows/dettato/ and packaging/dist-windows/dettato-windows.zip.
+# Output: packaging/dist-windows/dettato/ + dettato-windows.zip (CPU) or
+#         packaging/dist-windows-gpu/dettato/ + dettato-windows-gpu.zip (NVIDIA).
 # The Linux bundle in packaging/dist/ is deliberately left untouched.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-OFFLINE=0
-[[ "${1:-}" == "--offline" ]] && OFFLINE=1
+OFFLINE=0 GPU=0
+for arg in "$@"; do
+    case "$arg" in
+        --offline) OFFLINE=1 ;;
+        --gpu) GPU=1 ;;
+        *) echo "unknown option: $arg (known: --offline, --gpu)" >&2; exit 1 ;;
+    esac
+done
 for tool in wine curl zip; do
     command -v "$tool" >/dev/null || { echo "missing tool: $tool" >&2; exit 1; }
 done
@@ -39,7 +47,7 @@ wine_cmd() {
         xvfb-run -a wine "$@"
     fi
 }
-winpy() { wine_cmd "$PY" "$@"; }
+winpy() { wine_cmd "${WIN_PY:-$PY}" "$@"; }
 
 if [[ ! -f "$PY" ]]; then
     mkdir -p "$CACHE"
@@ -64,7 +72,15 @@ if [[ ! -f "$WINEPREFIX/drive_c/windows/system32/vcruntime140_threads.dll" ]]; t
 fi
 
 winpy -m pip install --upgrade pip
-winpy -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+if [[ $GPU -eq 1 ]]; then
+    # the NVIDIA variant lives in its own Windows venv, so CUDA torch never overwrites the CPU build environment
+    [[ -x "$WINEPREFIX/drive_c/venv-gpu/Scripts/python.exe" ]] || winpy -m venv 'C:\venv-gpu'
+    WIN_PY="$WINEPREFIX/drive_c/venv-gpu/Scripts/python.exe"
+    winpy -m pip install --upgrade pip
+    winpy -m pip install --index-url https://download.pytorch.org/whl/cu130 torch
+else
+    winpy -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+fi
 winpy -m pip install -e '.[gui]' pyinstaller
 
 # Qt6Core imports Windows' system icuuc.dll. Wine 11 does not provide it, although Windows 10/11 does.
@@ -91,27 +107,44 @@ if [[ $OFFLINE -eq 1 ]]; then
     fi
 fi
 
-DIST='packaging\dist-windows'
-BUILD='packaging\build-windows'
-TWIN='packaging\dist-windows-twin'
-rm -rf packaging/dist-windows packaging/dist-windows-twin packaging/build-windows packaging/build-windows-twin
+if [[ $GPU -eq 1 ]]; then
+    DIST='packaging\dist-windows-gpu';        DIST_UNIX=packaging/dist-windows-gpu
+    BUILD='packaging\build-windows-gpu';      BUILD_UNIX=packaging/build-windows-gpu
+    TWIN='packaging\dist-windows-gpu-twin';   TWIN_UNIX=packaging/dist-windows-gpu-twin
+    ZIP=dettato-windows-gpu.zip
+    export DETTATO_GPU=cuda                    # the spec keeps torch_cuda/cudnn only under this flag
+else
+    DIST='packaging\dist-windows';            DIST_UNIX=packaging/dist-windows
+    BUILD='packaging\build-windows';          BUILD_UNIX=packaging/build-windows
+    TWIN='packaging\dist-windows-twin';       TWIN_UNIX=packaging/dist-windows-twin
+    ZIP=dettato-windows.zip
+fi
+rm -rf "$DIST_UNIX" "$TWIN_UNIX" "$BUILD_UNIX" "$BUILD_UNIX-twin"
 winpy -m PyInstaller --noconfirm --distpath "$DIST" --workpath "$BUILD" 'packaging\dettato.spec'
 export DETTATO_NAME=dettato-gui DETTATO_CONSOLE=0
 winpy -m PyInstaller --noconfirm --distpath "$TWIN" --workpath "$BUILD-twin" 'packaging\dettato.spec'
 unset DETTATO_NAME DETTATO_CONSOLE
-cp packaging/dist-windows-twin/dettato-gui/dettato-gui.exe packaging/dist-windows/dettato/
-rm -rf packaging/dist-windows-twin
+cp "$TWIN_UNIX/dettato-gui/dettato-gui.exe" "$DIST_UNIX/dettato/"
+rm -rf "$TWIN_UNIX"
 
 # PyInstaller excludes Wine's built-in VC++ placeholders. Copy the installed native Microsoft runtime explicitly.
 SYSTEM32="$WINEPREFIX/drive_c/windows/system32"
 cp "$SYSTEM32"/vcruntime140*.dll "$SYSTEM32"/msvcp140*.dll "$SYSTEM32"/concrt140.dll \
-    packaging/dist-windows/dettato/_internal/
-QWINDOWS=packaging/dist-windows/dettato/_internal/PySide6/plugins/platforms/qwindows.dll
+    "$DIST_UNIX/dettato/_internal/"
+QWINDOWS="$DIST_UNIX/dettato/_internal/PySide6/plugins/platforms/qwindows.dll"
 [[ -f "$QWINDOWS" ]] || { echo "Windows GUI plugin missing from bundle: $QWINDOWS" >&2; exit 1; }
+
+# GPU build proof: without these DLLs the target could never reach the NVIDIA GPU.
+if [[ $GPU -eq 1 ]]; then
+    for needle in torch_cuda cudnn; do
+        [[ -n "$(find "$DIST_UNIX/dettato/_internal" -iname "${needle}*.dll" -print -quit)" ]] \
+            || { echo "GPU bundle is missing ${needle}.dll" >&2; exit 1; }
+    done
+fi
 
 # Execute the actual Windows binaries under Wine: CLI startup, all imports, models and a tiny CPU transcription.
 [[ $OFFLINE -eq 1 ]] && export HF_HUB_OFFLINE=1
-winpy 'packaging\smoke.py' 'packaging\dist-windows\dettato\dettato.exe'
-(cd packaging/dist-windows && zip -q -r dettato-windows.zip dettato)
-du -sh packaging/dist-windows/dettato packaging/dist-windows/dettato-windows.zip
-echo "done: packaging/dist-windows/dettato/dettato.exe (CLI), dettato-gui.exe (window), dettato-windows.zip"
+winpy 'packaging\smoke.py' "$DIST\\dettato\\dettato.exe"
+(cd "$DIST_UNIX" && zip -q -r "$ZIP" dettato)
+du -sh "$DIST_UNIX/dettato" "$DIST_UNIX/$ZIP"
+echo "done: $DIST_UNIX/dettato/dettato.exe (CLI), dettato-gui.exe (window), $ZIP"

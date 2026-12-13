@@ -2,25 +2,35 @@
 #
 #   .\packaging\build.ps1              the weights download themselves on first start
 #   .\packaging\build.ps1 -Offline     the ~110 MB of weights ride inside the bundle (no network on the target)
+#   .\packaging\build.ps1 -Gpu         NVIDIA variant: CUDA torch inside, default output packaging\dist-gpu
 #
 # Run it in PowerShell on a Windows machine - PyInstaller cannot cross-build.
 param(
     [switch]$Offline,
+    [switch]$Gpu,
     [string]$DistPath = "packaging\dist",
     [string]$BuildPath = "packaging\build"
 )
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path -Parent $PSCommandPath); Set-Location ..
 
-$venv = ".venv-pack"                                   # a build environment of its own, nothing global touched
+if ($Gpu) {
+    $venv = ".venv-pack-gpu"                            # CUDA wheels must not evict the CPU torch from .venv-pack
+    $torchIndex = "https://download.pytorch.org/whl/cu130"
+    $env:DETTATO_GPU = "cuda"                           # the spec keeps torch_cuda/cudnn only under this flag
+    if (-not $PSBoundParameters.ContainsKey('DistPath')) { $DistPath = "packaging\dist-gpu" }
+} else {
+    $venv = ".venv-pack"                                # a build environment of its own, nothing global touched
+    $torchIndex = "https://download.pytorch.org/whl/cpu"
+}
 $py = Join-Path $venv "Scripts\python.exe"
 if (-not (Test-Path $py)) {
     py -3 -m venv $venv
     & $py -m pip install --upgrade pip
 }
 
-# CPU-only torch: a CUDA torch would triple the bundle and only works on the machine that built it.
-& $py -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+# CPU-only torch by default; -Gpu ships CUDA. A ROCm/foreign CUDA install never reaches the distributed file.
+& $py -m pip install --index-url $torchIndex torch
 & $py -m pip install -e ".[gui]" pyinstaller
 
 & $py packaging\make_icons.py
@@ -54,6 +64,15 @@ if (-not (Test-Path "$DistPath\dettato\_internal\vcruntime140_threads.dll")) {
 }
 
 $exe = "$DistPath\dettato\dettato.exe"
+if ($Gpu) {
+    # GPU build proof: without these DLLs the target could never reach the NVIDIA GPU.
+    foreach ($needle in "torch_cuda*.dll", "cudnn*.dll") {
+        if (-not (Get-ChildItem "$DistPath\dettato\_internal" -Recurse -Filter $needle | Select-Object -First 1)) {
+            throw "GPU bundle is missing $needle"
+        }
+    }
+    Remove-Item Env:DETTATO_GPU -ErrorAction SilentlyContinue
+}
 if ($Offline) { $env:HF_HUB_OFFLINE = "1" }
 & $py packaging\smoke.py $exe
 if ($LASTEXITCODE -ne 0) { throw "Windows smoke test failed" }

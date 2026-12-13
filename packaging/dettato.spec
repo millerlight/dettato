@@ -14,7 +14,10 @@ The weights are not needed to build: the app downloads them on first start. If `
 (build.sh --offline / build.ps1 -Offline), the four model repos ride along and dettato.hub finds them offline.
 
 The build environment must hold a CPU-only torch (pip install torch --index-url
-https://download.pytorch.org/whl/cpu): a CUDA or ROCm torch triples the bundle and only runs on that one machine.
+https://download.pytorch.org/whl/cpu): a ROCm torch from the build machine would never run on the target.
+With DETTATO_GPU=cuda (build.sh --gpu, build.ps1 -Gpu) this same spec builds the NVIDIA variant instead: the CUDA
+torch plus its cuDNN/cuBLAS runtime stay inside the bundle, so any machine with an NVIDIA GPU and a current driver
+picks cuda by itself and everything else still runs on CPU. ROCm is never bundled either way.
 """
 import importlib.util
 import os
@@ -28,6 +31,7 @@ PKG = ROOT / "packaging"
 
 name = os.environ.get("DETTATO_NAME", "dettato")
 console = os.environ.get("DETTATO_CONSOLE", "1") == "1"
+gpu_cuda = os.environ.get("DETTATO_GPU", "") == "cuda"     # --gpu builds keep the NVIDIA runtime, CPU builds drop it
 icon = PKG / "icon.ico"
 
 # what torch and huggingface_hub read at run time: their own package data and their version numbers
@@ -71,6 +75,8 @@ excludes = [
     # torch's optional corners. ``torch.distributed`` has to stay: ``torch.utils.data`` imports it at import time,
     # so dropping it drops the whole app. What goes are the parts nothing here touches.
     "torch.utils.tensorboard", "torch.utils.bottleneck", "torch.utils.mobile_optimizer",
+    # torch.compile machinery only; dettato never compiles, triton's package data is ~500 MB of kernel blobs
+    "triton",
     "matplotlib", "PIL", "pandas", "tkinter", "lib2to3",
 ]
 
@@ -106,9 +112,11 @@ leftovers = ("torch/test/", "torch/bin/", "torch/include/", "torch/share/", "tor
              "PySide6/Qt/qml/", "PySide6/Qt/samples/", "PySide6/include/", "PySide6/typesystems/")
 keep_one = () if sys.platform == "win32" else ("torch/bin/torch_shm_manager",)
 junk_libs = ("amdhip64", "libhiprtc", "hsa-runtime", "librocblas", "librocprofiler", "librocp", "amd_comgr",
-             "cudnn", "torch_cuda",                         # GPU leftovers, never used by the CPU-only torch wheel
              "Qt6Quick", "Qt6Qml", "Qt6Pdf", "Qt6Multimedia", "Qt6WebEngine", "Qt6Designer",
              "Qt6ShaderTools", "avcodec", "avformat", "avutil", "swresample", "swscale", "libopus")
+if not gpu_cuda:
+    # the CPU-only torch wheel never uses them; a leftover from a CUDA/ROCm build machine must not sneak in
+    junk_libs += ("cudnn", "torch_cuda")
 a.datas = _drop(a.datas, leftovers, keep_one)
 a.binaries = _drop(a.binaries, leftovers + junk_libs, keep_one)
 

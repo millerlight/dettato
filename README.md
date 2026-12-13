@@ -210,14 +210,18 @@ and zip the complete folder. The Wine build executes the CLI/CPU test under Wine
 `icuuc.dll`, so the Qt window itself cannot be launched there; a release still needs a GUI launch on native Windows
 10/11, where this system component is present.
 
-The native scripts build in `.venv-pack/`; the Wine helper uses its own `.wine-pack/` prefix. All of them install a
-**CPU-only** PyTorch there, so a CUDA or ROCm install on the build machine never ends up in the file that gets distributed. These portable bundles run on CPU; use a
-source installation with the matching CUDA/ROCm PyTorch for GPU acceleration. The result is a folder, not a single file
+The native scripts build in `.venv-pack/`; the Wine helper uses its own `.wine-pack/` prefix. The default builds install a
+**CPU-only** PyTorch there, so a CUDA or ROCm install on the build machine never ends up in the file that gets distributed
+and those bundles run on CPU. Add `--gpu` (PowerShell: `-Gpu`) for the **NVIDIA variant**: the scripts then install CUDA
+PyTorch in a second environment (`.venv-pack-gpu/`) and place the bundle in `packaging/dist-gpu/` or
+`packaging/dist-windows-gpu/`. Such a bundle picks the NVIDIA GPU by itself on every machine with a current driver and
+still runs on CPU everywhere else; the build stops if PyTorch's GPU libraries are missing from the bundle.
+ROCm is never bundled - for AMD GPUs use a source installation with the matching ROCm PyTorch. The result is a folder, not a single file
 - a one-file bundle would unpack PyTorch at every start. Without
-`--offline` the weights download into the usual Hugging Face cache on first start. A Linux bundle measures 865 MB
-(973 MB with the weights inside): PyTorch's CPU library alone is 420 MB of it, so the scripts install a CPU-only torch
-and the spec drops what an app never loads - torch's test fixtures, its helper binaries, and Qt's Qml/Quick/Multimedia
-libraries. On Linux the bundle also carries
+`--offline` the weights download into the usual Hugging Face cache on first start. A CPU bundle measures about
+1 GB on Linux and 750 MB on Windows; the CUDA variant is heavier (roughly 4 GB on Linux, 3.5 GB on Windows -
+PyTorch's GPU library and cuDNN are that big) and the spec drops what an app never loads - torch's test fixtures, its
+helper binaries, triton, and Qt's Qml/Quick/Multimedia libraries. On Linux the bundle also carries
 `dettato.desktop`: copy it to `~/.local/share/applications` for a menu entry. On Windows an unsigned build shows the
 SmartScreen warning once - "More info" then "Run anyway" (signing is up to whoever distributes it).
 
