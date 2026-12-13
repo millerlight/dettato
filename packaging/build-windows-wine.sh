@@ -22,6 +22,9 @@ ROOT="$(pwd)"
 export WINEPREFIX="$ROOT/.wine-pack"       # isolated: neither the user's Wine prefix nor .venv is changed
 export WINEARCH=win64
 export WINEDEBUG=-all
+# Every Wine child that imports torch needs this (including PyInstaller's isolated module scanner).
+# Wine lacks GetNumaNodeProcessorMaskEx; native Windows has it. This does not alter the bundled app.
+export KMP_AFFINITY=disabled
 CACHE=packaging/.cache
 PYTHON_VERSION="${PYTHON_VERSION:-3.13.11}"
 PYTHON_MM="${PYTHON_VERSION%.*}"
@@ -108,8 +111,6 @@ QWINDOWS=packaging/dist-windows/dettato/_internal/PySide6/plugins/platforms/qwin
 
 # Execute the actual Windows binaries under Wine: CLI startup, all imports, models and a tiny CPU transcription.
 [[ $OFFLINE -eq 1 ]] && export HF_HUB_OFFLINE=1
-# Wine lacks GetNumaNodeProcessorMaskEx; disabling Intel OpenMP affinity avoids that Wine-only startup abort.
-export KMP_AFFINITY=disabled
 winpy 'packaging\smoke.py' 'packaging\dist-windows\dettato\dettato.exe'
 (cd packaging/dist-windows && zip -q -r dettato-windows.zip dettato)
 du -sh packaging/dist-windows/dettato packaging/dist-windows/dettato-windows.zip
