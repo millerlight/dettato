@@ -16,6 +16,7 @@ The weights are not needed to build: the app downloads them on first start. If `
 The build environment must hold a CPU-only torch (pip install torch --index-url
 https://download.pytorch.org/whl/cpu): a CUDA or ROCm torch triples the bundle and only runs on that one machine.
 """
+import importlib.util
 import os
 from pathlib import Path
 import sys
@@ -34,6 +35,21 @@ datas = copy_metadata("huggingface_hub") + collect_data_files("pretty_midi")   #
 weights = PKG / "weights"
 if weights.is_dir():
     datas.append((str(weights), "weights"))          # bundled weights: dettato.hub.bundled_dir() finds these
+
+# Wine cannot import Qt6Core (Windows' system icuuc.dll is absent), so PyInstaller's introspective Qt hooks skip
+# the platform plugins there. They are mandatory on native Windows, not optional decoration; collect them explicitly.
+plugin_binaries = []
+if sys.platform == "win32":
+    pyside_spec = importlib.util.find_spec("PySide6")
+    if pyside_spec is None or pyside_spec.origin is None:
+        raise RuntimeError("PySide6 package not found for Windows plugin collection")
+    pyside_dir = Path(pyside_spec.origin).resolve().parent
+    for relative in ("platforms/qwindows.dll", "platforms/qminimal.dll", "platforms/qoffscreen.dll",
+                     "styles/qmodernwindowsstyle.dll"):
+        source = pyside_dir / "plugins" / relative
+        if not source.is_file():
+            raise RuntimeError(f"required Qt plugin missing from PySide6: {source}")
+        plugin_binaries.append((str(source), str(Path("PySide6/plugins") / Path(relative).parent)))
 
 hiddenimports = [
     "dettato.cli", "dettato.gui", "dettato.hub", "dettato.pipeline", "dettato.tuning",
@@ -61,7 +77,7 @@ excludes = [
 a = Analysis(
     [str(PKG / "entry.py")],
     pathex=[str(ROOT / "src")],
-    binaries=[],
+    binaries=plugin_binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],

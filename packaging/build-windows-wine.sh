@@ -103,6 +103,8 @@ rm -rf packaging/dist-windows-twin
 SYSTEM32="$WINEPREFIX/drive_c/windows/system32"
 cp "$SYSTEM32"/vcruntime140*.dll "$SYSTEM32"/msvcp140*.dll "$SYSTEM32"/concrt140.dll \
     packaging/dist-windows/dettato/_internal/
+QWINDOWS=packaging/dist-windows/dettato/_internal/PySide6/plugins/platforms/qwindows.dll
+[[ -f "$QWINDOWS" ]] || { echo "Windows GUI plugin missing from bundle: $QWINDOWS" >&2; exit 1; }
 
 # Execute the actual Windows binaries under Wine: CLI startup, all imports, models and a tiny CPU transcription.
 [[ $OFFLINE -eq 1 ]] && export HF_HUB_OFFLINE=1
