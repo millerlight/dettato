@@ -6,8 +6,7 @@ dist/
 dettato_out/
 *.mid
 *.mp3
-.venv-pack/
-.venv-pack-gpu/
+.venv-pack*/
 .wine-pack/
 packaging/.cache/
 packaging/dist/

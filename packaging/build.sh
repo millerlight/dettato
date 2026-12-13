@@ -21,15 +21,18 @@ for arg in "$@"; do
 done
 
 if [[ $GPU -eq 1 ]]; then
-    VENV=.venv-pack-gpu               # own environment: CUDA wheels must not evict the CPU torch from .venv-pack
+    BASE=.venv-pack-gpu               # own environment: CUDA wheels must not evict the CPU torch from .venv-pack
     TORCH_INDEX=https://download.pytorch.org/whl/cu130
     DIST=packaging/dist-gpu
     export DETTATO_GPU=cuda           # the spec keeps torch_cuda/cudnn only under this flag
 else
-    VENV=.venv-pack                   # a build environment of its own: the project's .venv holds a ROCm torch
+    BASE=.venv-pack                   # a build environment of its own: the project's .venv holds a ROCm torch
     TORCH_INDEX=https://download.pytorch.org/whl/cpu
     DIST=packaging/dist
 fi
+# build-linux-docker.sh runs this same script in an old-glibc container and separates its venvs by suffix
+VENV="${BASE}${DETTATO_VENV_SUFFIX:-}"
+# inside the container pip filters the manylinux tags by itself, so PySide6 lands on the newest old-enough Qt
 PY="$VENV/bin/python"
 if [[ ! -x "$PY" ]]; then
     python3 -m venv "$VENV"
