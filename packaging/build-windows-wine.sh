@@ -51,6 +51,15 @@ if [[ ! -f "$PY" ]]; then
 fi
 [[ -f "$PY" ]] || { echo "Windows Python was not installed at $PY" >&2; exit 1; }
 
+# Current Windows torch needs the full Microsoft VC++ runtime (including VCRUNTIME140_THREADS.dll).
+# Wine's built-in placeholders are insufficient and PyInstaller deliberately excludes them.
+VCREDIST="$CACHE/vc_redist.x64.exe"
+if [[ ! -f "$WINEPREFIX/drive_c/windows/system32/vcruntime140_threads.dll" ]]; then
+    [[ -f "$VCREDIST" ]] || curl -fL --retry 3 -o "$VCREDIST" https://aka.ms/vs/17/release/vc_redist.x64.exe
+    wine_cmd "$VCREDIST" /quiet /norestart
+    wineserver -w
+fi
+
 winpy -m pip install --upgrade pip
 winpy -m pip install --index-url https://download.pytorch.org/whl/cpu torch
 winpy -m pip install -e '.[gui]' pyinstaller
@@ -90,8 +99,15 @@ unset DETTATO_NAME DETTATO_CONSOLE
 cp packaging/dist-windows-twin/dettato-gui/dettato-gui.exe packaging/dist-windows/dettato/
 rm -rf packaging/dist-windows-twin
 
+# PyInstaller excludes Wine's built-in VC++ placeholders. Copy the installed native Microsoft runtime explicitly.
+SYSTEM32="$WINEPREFIX/drive_c/windows/system32"
+cp "$SYSTEM32"/vcruntime140*.dll "$SYSTEM32"/msvcp140*.dll "$SYSTEM32"/concrt140.dll \
+    packaging/dist-windows/dettato/_internal/
+
 # Execute the actual Windows binaries under Wine: CLI startup, all imports, models and a tiny CPU transcription.
 [[ $OFFLINE -eq 1 ]] && export HF_HUB_OFFLINE=1
+# Wine lacks GetNumaNodeProcessorMaskEx; disabling Intel OpenMP affinity avoids that Wine-only startup abort.
+export KMP_AFFINITY=disabled
 winpy 'packaging\smoke.py' 'packaging\dist-windows\dettato\dettato.exe'
 (cd packaging/dist-windows && zip -q -r dettato-windows.zip dettato)
 du -sh packaging/dist-windows/dettato packaging/dist-windows/dettato-windows.zip

@@ -197,7 +197,8 @@ packaging/build.sh --offline    # ... carrying the ~110 MB of weights inside the
 ```
 
 On Linux with `wine`, `curl`, `zip` and `xvfb-run` installed, the same Windows build is one command. Its first run
-installs Windows Python into the isolated `.wine-pack/` prefix; nothing in the normal Wine prefix or `.venv` changes.
+installs Windows Python and Microsoft's official VC++ x64 runtime into the isolated `.wine-pack/` prefix; nothing in
+the normal Wine prefix or `.venv` changes. The runtime DLLs are copied beside PyTorch into the distributable bundle.
 
 ```bash
 packaging/build-windows-wine.sh --offline

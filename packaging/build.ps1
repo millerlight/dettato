@@ -43,6 +43,16 @@ Remove-Item Env:DETTATO_NAME, Env:DETTATO_CONSOLE
 Copy-Item "$twin\dettato-gui\dettato-gui.exe" "$DistPath\dettato\"
 Remove-Item -Recurse -Force $twin
 
+# Keep the complete Microsoft runtime beside torch, including VCRUNTIME140_THREADS.dll used by current torch wheels.
+$system32 = Join-Path $env:SystemRoot "System32"
+$runtime = Get-ChildItem $system32 -File | Where-Object {
+    $_.Name -match '^(vcruntime140.*|msvcp140.*|concrt140)\.dll$'
+}
+Copy-Item $runtime.FullName "$DistPath\dettato\_internal\"
+if (-not (Test-Path "$DistPath\dettato\_internal\vcruntime140_threads.dll")) {
+    throw "Install the current Microsoft VC++ 2015-2022 x64 Redistributable (https://aka.ms/vs/17/release/vc_redist.x64.exe)"
+}
+
 $exe = "$DistPath\dettato\dettato.exe"
 if ($Offline) { $env:HF_HUB_OFFLINE = "1" }
 & $py packaging\smoke.py $exe
