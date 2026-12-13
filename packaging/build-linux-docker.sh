@@ -23,8 +23,11 @@ command -v docker >/dev/null || { echo "docker is required for this build" >&2; 
 MOUNTS=(-v "$PWD":/src -v "$HOME/.cache/pip":/root/.cache/pip)
 [[ -d "$HOME/.cache/huggingface" ]] && MOUNTS+=(-v "$HOME/.cache/huggingface":/root/.cache/huggingface)
 
+GPU=0; for arg in "$@"; do case "$arg" in --gpu) GPU=1 ;; esac; done
+[[ $GPU -eq 1 ]] && DIST=packaging/dist-gpu || DIST=packaging/dist
+
 docker run --rm "${MOUNTS[@]}" -w /src \
-    -e GLIBC_MAX="$GLIBC_MAX" -e DETTATO_VENV_SUFFIX=-bullseye \
+    -e GLIBC_MAX="$GLIBC_MAX" -e DETTATO_VENV_SUFFIX=-bullseye -e DIST="$DIST" \
     "$IMAGE" bash -euc '
         apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
             binutils libglib2.0-0 libgl1 libegl1 libfontconfig1 libxkbcommon0 libdbus-1-3 > /dev/null
@@ -32,7 +35,7 @@ docker run --rm "${MOUNTS[@]}" -w /src \
         packaging/build.sh "$@"
         # proof: no collected library may demand a newer glibc symbol than this container provides,
         # otherwise older targets show the misleading PySide6 import error again
-        max=$(find packaging/dist*/dettato/_internal -name "*.so*" -print0 \
+        max=$(find "$DIST/dettato/_internal" -name "*.so*" -print0 \
               | xargs -0 --no-run-if-empty objdump -T 2>/dev/null \
               | grep -o "GLIBC_2\.[0-9]*" | sort -V | tail -1 | cut -d_ -f2)
         echo "bundle needs glibc >= ${max:-unknown} (builder supplies ${GLIBC_MAX})"
@@ -41,4 +44,4 @@ docker run --rm "${MOUNTS[@]}" -w /src \
         # the pip cache is a host bind-mount: hand it back to the host user
         chown -R "$(stat -c "%u:%g" /src)" /root/.cache/pip || true
     ' _ "$@"
-echo "done: portable Linux bundle built in ${IMAGE} - run packaging/build-linux-docker.sh --help? no: options above"
+echo "done: portable Linux bundle in $DIST (built in ${IMAGE}, glibc floor ${GLIBC_MAX})"

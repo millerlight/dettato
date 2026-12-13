@@ -44,7 +44,7 @@ fi
 "$PY" -m pip install -e '.[gui]' pyinstaller
 
 "$PY" packaging/make_icons.py
-[[ $OFFLINE -eq 1 ]] && "$PY" packaging/fetch_weights.py
+if [[ $OFFLINE -eq 1 ]]; then "$PY" packaging/fetch_weights.py; fi
 
 rm -rf "$DIST" packaging/build
 "$PY" -m PyInstaller --noconfirm --distpath "$DIST" --workpath packaging/build packaging/dettato.spec   # dettato: console - CLI and window in one file
@@ -59,7 +59,7 @@ if [[ $GPU -eq 1 ]]; then
             || { echo "GPU bundle is missing $needle" >&2; exit 1; }
     done
 fi
-[[ $OFFLINE -eq 1 ]] && export HF_HUB_OFFLINE=1
+if [[ $OFFLINE -eq 1 ]]; then export HF_HUB_OFFLINE=1; fi
 "$PY" packaging/smoke.py "$DIST/dettato/dettato"
 du -sh "$DIST/dettato"
 echo "done: $DIST/dettato/dettato - command line with arguments, window without them, $( [[ $GPU -eq 1 ]] && echo NVIDIA GPU variant || echo CPU variant )"
