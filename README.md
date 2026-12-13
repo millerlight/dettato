@@ -63,7 +63,17 @@ pip install dettato
 dettato song.mp3 -o out/        # -> out/song.mid + out/song.json
 ```
 
-The weights download from the Hugging Face Hub on first use ([the dettato collection](https://huggingface.co/collections/kobimusic/dettato)).
+The weights download from the Hugging Face Hub on first use ([the dettato collection](https://huggingface.co/collections/kobimusic/dettato)) - once they are in the local cache they are read straight from it: a second start never contacts the Hub (set an `HF_TOKEN` if you want faster first downloads anyway).
+
+To run it from a checkout instead of installing it:
+
+```bash
+./gui.py                                          # the window (it picks the .venv sitting next to it, if there is one)
+.venv/bin/python -m dettato.cli song.mp3 -o out/  # the command line the same way
+```
+
+`pip install -e .` turns the checkout into a real install with the `dettato` and `dettato-gui` commands - rerun it after
+pulling, entry points are only written when a package is installed.
 
 ![Beethoven, Symphony No. 5, i.: dettato's MIDI, one lane per instrument track plus timpani](https://raw.githubusercontent.com/kobimusic/dettato/main/docs/figures/example_tracks.png)
 
@@ -87,8 +97,59 @@ dettato song.mp3 other.wav folder/ -o out/
 ```
 
 - Takes any number of files and folders. Folders are searched recursively, and the folder structure is kept under `out/`.
-- Writes `out/<name>.mid` and `out/<name>.json` (the tracks, note counts, the tuning estimate, which drum model ran).
+- Writes `out/<name>.mid` and `out/<name>.json` (the tracks, note counts, the tuning estimate, which drum model ran,
+  the thresholds the run used).
 - Uses the GPU when there is one: CUDA, else Apple silicon's MPS (`--device cpu` to force the CPU).
+
+### Fine-tuning
+
+Four flags retune the thresholds the stages decode with. The models and their weights are untouched, so nothing has to be
+re-downloaded and results stay comparable.
+
+```bash
+dettato song.mp3 -o out --profile clean                      # fewer notes, only the sure ones
+dettato live.mp3 -o out --profile noisy --stem-separation high
+dettato song.mp3 -o out --notes less --min-confidence 0.3
+```
+
+| flag | choices | what it does |
+| --- | --- | --- |
+| `--profile` | `clean`, `normal`, `catch`, `noisy` | one knob for a whole situation: `clean` fewer, safer notes - `catch` keeps as much as possible - `noisy` live or noisy recordings - `normal` the shipped values (default) |
+| `--notes` | `less`, `normal`, `more` | how many notes to gather; overrides the profile |
+| `--min-confidence` | `0..1` | how sure the transcriber must be about an onset for it to count (default 0.25). The MIDI velocities follow this anchor, so a stricter value does not make everything louder |
+| `--stem-separation` | `low`, `normal`, `high` | `high` keeps instruments apart, `low` merges them into fewer tracks; overrides the profile |
+
+The thresholds each flag sets, and every other threshold, are listed in `docs/feintuning-parameter.txt`; the tables mapping the
+flags to them are in `dettato/tuning.py`. In Python they are one dict:
+
+```python
+from dettato import Dettato
+from dettato import tuning as T
+
+model = Dettato.from_pretrained("cuda", T.resolve(profile="clean", min_confidence=0.3))
+model.transcribe("song.mp3").save_midi("song.mid")
+```
+
+### Window
+
+```bash
+pip install "dettato[gui]"     # PySide6 is an optional extra
+```
+
+```bash
+dettato                        # no arguments -> the window
+dettato-gui                    # the same
+```
+
+Add files or a folder - or drag songs and folders straight onto the list - pick the output directory, press `transcribe`.
+The window is dark, carries a little keyboard icon, and its status line names the device used and how long a batch took.
+It carries the controls above as widgets: the device (`auto` / `cpu` / `cuda` / `mps`), a profile and the three
+fine-tuning knobs. Save a knob combination under a name (`save`) and pick it back later (`preset`), delete it with
+`delete`. It logs what every run did - each song reports the `.mid` + `.json` pair it wrote, and `open` shows the output
+folder in your file manager. The models stay loaded, so a second batch downloads nothing and warms up nothing again.
+Files land as `<name>.mid` + `<name>.json` side by side, and nothing is ever overwritten - a repeat becomes `song (1).mid`.
+
+No GPU is fine: when no device is found the CPU is used and the status line says so (slower, same result).
 
 ### Python
 
@@ -118,6 +179,31 @@ cards show how.
 
 Set `DETTATO_WEIGHTS` to a folder holding the four model repos (`dettato/`, `dettato-evidence/`, `dettato-grouper/`,
 `dettato-drums/`, each with its `config.json` and `model.safetensors`) to load them from disk instead of the Hub.
+
+### Executable files
+
+For a double-clickable app instead of `pip install`, build one on the machine you want to ship for - PyInstaller cannot
+cross-build, so Linux is built on Linux and Windows on Windows.
+
+```bash
+packaging/build.sh              # Linux: packaging/dist/dettato/dettato
+packaging/build.sh --offline    # ... carrying the ~110 MB of weights inside the bundle: no download, no network
+```
+
+```powershell
+.\packaging\build.ps1           # Windows: packaging\dist\dettato\dettato.exe (CLI) + dettato-gui.exe (window)
+.\packaging\build.ps1 -Offline  # ... carrying the weights inside the bundle
+```
+
+Each script builds in its own environment (`.venv-pack`) and installs a **CPU-only** PyTorch there, so a CUDA or ROCm
+install on the build machine never ends up in the file that gets distributed; the bundle still uses a GPU when the target
+has one. The result is a folder, not a single file - a one-file bundle would unpack PyTorch at every start. Without
+`--offline` the weights download into the usual Hugging Face cache on first start. A Linux bundle measures 865 MB
+(973 MB with the weights inside): PyTorch's CPU library alone is 420 MB of it, so the scripts install a CPU-only torch
+and the spec drops what an app never loads - torch's test fixtures, its helper binaries, and Qt's Qml/Quick/Multimedia
+libraries. On Linux the bundle also carries
+`dettato.desktop`: copy it to `~/.local/share/applications` for a menu entry. On Windows an unsigned build shows the
+SmartScreen warning once - "More info" then "Run anyway" (signing is up to whoever distributes it).
 
 ## How it works
 

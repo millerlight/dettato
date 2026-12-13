@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=dettato
+GenericName=Audio to MIDI
+Comment=Transcribe any recording into multi-track MIDI: notes, instrument tracks and drums
+Exec=@BUNDLE@/dettato
+Icon=@BUNDLE@/icon.png
+Terminal=false
+Categories=Audio;AudioVideo;Music;Qt;
+Keywords=MIDI;transcription;audio;music;piano;drums;

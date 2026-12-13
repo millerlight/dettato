@@ -17,6 +17,7 @@ import numpy as np
 import torch
 
 from .. import hub
+from ..tuning import GROUPER, SEPARATION_KEY
 from . import retune
 from .decode import decode
 from .instruments import INSTRUMENTS, K, PROGRAM
@@ -196,6 +197,16 @@ def collate(items, nmax, device):
 
 
 # ----------------------------------------------------------------------------- the grouper
+def decode_overrides(cfg: dict, overrides: dict | None) -> dict:
+    """The shipped ``decode`` thresholds of ``cfg`` with the user's ``overrides`` applied (weights untouched).
+    ``tuning.SEPARATION_KEY`` scales ``tau`` and ``tau2`` together (1.0 = the shipped 0.1 / 0.4)."""
+    decode = dict(cfg["decode"], **hub.pick(overrides, GROUPER))
+    scale = (overrides or {}).get(SEPARATION_KEY)
+    if scale is not None:
+        decode["tau"], decode["tau2"] = cfg["decode"]["tau"] * scale, cfg["decode"]["tau2"] * scale
+    return decode
+
+
 class Grouper:
     """Notes + audio -> instrument-named tracks.
 
@@ -217,13 +228,14 @@ class Grouper:
                    for l in self.model.heads.th if isinstance(l, torch.nn.Linear)]
 
     @classmethod
-    def from_pretrained(cls, device="cpu"):
+    def from_pretrained(cls, device="cpu", overrides: dict | None = None):
+        """``overrides`` may replace the shipped ``decode`` thresholds (``tuning.GROUPER``); the weights are untouched.
+        ``tuning.SEPARATION_KEY`` scales ``tau`` and ``tau2`` together (1.0 = the shipped values)."""
         cfg = hub.load_config("grouper")
         assert cfg["instruments"] == INSTRUMENTS, "instrument list of the weights does not match the package"
         model = NoteNet(**cfg["model"])
         model.load_state_dict(hub.load_state("grouper"))
-        return cls(model, cfg, device)
-
+        return cls(model, dict(cfg, decode=decode_overrides(cfg, overrides)), device)
     # ------------------------------------------------------------------ steps
     def features(self, y, notes, transcriber):
         """The transcriber's maps / taps on audio y (its own pass, a window every 4 s), gathered at the notes (N, 3) (already on

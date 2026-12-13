@@ -1,0 +1,37 @@
+# Build the dettato app for Windows (one-dir bundle: packaging\dist\dettato\).
+#
+#   .\packaging\build.ps1              the weights download themselves on first start
+#   .\packaging\build.ps1 -Offline     the ~110 MB of weights ride inside the bundle (no network on the target)
+#
+# Run it in PowerShell on a Windows machine - PyInstaller cannot cross-build.
+param([switch]$Offline)
+$ErrorActionPreference = "Stop"
+Set-Location (Split-Path -Parent $PSCommandPath); Set-Location ..
+
+$venv = ".venv-pack"                                   # a build environment of its own, nothing global touched
+$py = Join-Path $venv "Scripts\python.exe"
+if (-not (Test-Path $py)) {
+    py -3 -m venv $venv
+    & $py -m pip install --upgrade pip
+}
+
+# CPU-only torch: a CUDA torch would triple the bundle and only works on the machine that built it.
+& $py -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+& $py -m pip install -e ".[gui]" pyinstaller
+
+& $py packaging\make_icons.py
+if ($Offline) { & $py packaging\fetch_weights.py }
+
+if (Test-Path packaging\dist) { Remove-Item -Recurse -Force packaging\dist }
+if (Test-Path packaging\build) { Remove-Item -Recurse -Force packaging\build }
+& $py -m PyInstaller --noconfirm --distpath packaging\dist --workpath packaging\build packaging\dettato.spec
+
+# The console exe needs a sibling with no console window, or double-clicking opens a black terminal.
+# Same spec, same content: only the .exe differs, so it can live inside the first bundle and share its _internal.
+$env:DETTATO_NAME = "dettato-gui"; $env:DETTATO_CONSOLE = "0"
+& $py -m PyInstaller --noconfirm --distpath packaging\dist-twin --workpath packaging\build packaging\dettato.spec
+Remove-Item Env:DETTATO_NAME, Env:DETTATO_CONSOLE
+Copy-Item packaging\dist-twin\dettato-gui\dettato-gui.exe packaging\dist\dettato\
+Remove-Item -Recurse -Force packaging\dist-twin
+
+"done: packaging\dist\dettato\dettato.exe (command line) and dettato-gui.exe (window, double-click)"

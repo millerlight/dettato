@@ -5,3 +5,11 @@ dist/
 .pytest_cache/
 dettato_out/
 *.mid
+*.mp3
+.venv-pack/
+packaging/dist/
+packaging/dist-twin/
+packaging/build/
+packaging/weights/
+packaging/icon.png
+packaging/icon.ico

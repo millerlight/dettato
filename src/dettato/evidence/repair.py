@@ -5,6 +5,7 @@ import numpy as np
 import torch
 
 from .. import hub
+from ..tuning import EVIDENCE
 from .features import N_EV, evidence_from_run, transcribe_with_evidence
 from .model import L_WIN, Repairer
 
@@ -15,12 +16,14 @@ DEDUP_S = 0.03
 NOTE_DT = np.dtype([("inst", "u1"), ("pitch", "u1"), ("vel", "u1"), ("on", "f4"), ("off", "f4")])
 
 
-def conf_vel(conf):
-    x = (np.asarray(conf, np.float64) - ONSET_TH) / (1.0 - ONSET_TH)
+def conf_vel(conf, on_th=ONSET_TH):
+    """Onset confidence -> MIDI velocity. ``on_th`` (the transcriber's onset threshold) is the anchor: confidence
+    [on_th, 1] maps onto 1..127, so raising it must not make every note loud."""
+    x = (np.asarray(conf, np.float64) - on_th) / (1.0 - on_th)
     return np.clip(np.round(1 + 126 * x), 1, 127).astype(np.uint8)
 
 
-def input_notes(res):
+def input_notes(res, on_th=ONSET_TH):
     """Transcriber notes -> the repairer's note array sorted by (onset, pitch), and that sort order."""
     t = np.round(res["onset"], 4)
     off = np.round(res["offset"], 4)
@@ -30,7 +33,7 @@ def input_notes(res):
         return k, np.zeros(0, np.int64)
     k["inst"] = 0
     k["pitch"] = np.asarray(res["pitch"], np.int64)
-    k["vel"] = conf_vel(res["conf"])
+    k["vel"] = conf_vel(res["conf"], on_th)
     on = np.asarray(t, np.float64)
     k["on"], k["off"] = on, np.maximum(np.asarray(off, np.float64), on + 1e-3)
     o = np.lexsort((k["pitch"], k["inst"], k["on"]))
@@ -97,17 +100,22 @@ class EvidenceRepairer:
     >>> notes = rep(transcriber, audio16k)       # dict: onset, offset, pitch, inserted (bool), score
     """
 
-    def __init__(self, model: Repairer, keep_th=0.4, insert_th=0.6, device="cpu"):
+    def __init__(self, model: Repairer, keep_th=0.4, insert_th=0.6, device="cpu", onset_th=ONSET_TH):
         self.model = model.to(device).eval()
         self.device = torch.device(device)
         self.keep_th, self.insert_th = float(keep_th), float(insert_th)
+        self.onset_th = float(onset_th)         # velocity anchor: the transcriber's on_th, kept in step with it
 
     @classmethod
-    def from_pretrained(cls, device="cpu"):
+    def from_pretrained(cls, device="cpu", overrides: dict | None = None):
+        """``overrides`` may replace ``keep_th`` / ``insert_th`` (``tuning.EVIDENCE``) and, as the velocity anchor, the
+        transcriber's ``on_th``; the weights are untouched."""
         cfg = hub.load_config("evidence")
         model = Repairer(**cfg["model"])
         model.load_state_dict(hub.load_state("evidence"))
-        return cls(model, cfg["keep_th"], cfg["insert_th"], device)
+        th = dict(cfg, **hub.pick(overrides, EVIDENCE))
+        on_th = hub.pick(overrides, ("on_th",)).get("on_th", ONSET_TH)
+        return cls(model, th["keep_th"], th["insert_th"], device, on_th)
 
     @torch.no_grad()
     def edits(self, k, ev):
@@ -158,7 +166,7 @@ class EvidenceRepairer:
                     score=c["score"].astype(np.float32))
 
     def _run(self, res, ev):
-        k, o = input_notes(res)
+        k, o = input_notes(res, self.onset_th)
         e = self.edits(k, ev[o])
         rep = self.apply(k, e)
         info = dict(transcribed=len(k), kept=int((~rep["inserted"]).sum()), inserted=int(rep["inserted"].sum()))

@@ -1,0 +1,80 @@
+DETTATO — Feintuning-Parameter (Stand: Repo-Stand 2.0.1, Werte = Produktions-Defaults aus den HF-config.jsons)
+================================================================================================
+Reihenfolge der Kette: Transcriber -> Evidence-Repairer -> Grouper (+ Drums parallel).
+Zeitrahmen des Transcribers: 1 Frame = 20 ms. Alle *_th = Wahrscheinlichkeiten 0..1.
+Cosine-Abstände (tau, tau2, lam-Gemisch): 0 = identisch, 1 = maximal verschieden.
+
+1) TRANSCRIBER  (rohe Notengewinnung aus Wahrscheinlichkeitskarten; config: kobimusic/dettato)
+---------------------------------------------------------------------------------------------
+on_th        = 0.25   Onset-Anschwelle: nur Maxima der Onset-Wahrscheinlichkeit >= on_th starten
+                       eine Note.
+                       hoch  -> weniger, sicherere Noten (weniger Geister-Onsets)
+                       niedrig-> fängt mehr echte Anschläge ein, mehr Fehlstarts
+                       ACHTUNG: der Repairer verankert auch die Velocity an diesem Wert
+                       (confidence [on_th,1] -> MIDI-Velocity 1..127, repair.py ONSET_TH).
+v2_th        = 0.30    Zweite Stimme pro Taste: der Transcriber kennt 2 Stimmen pro Key; ab
+                       dieser Onset-Wahrscheinlichkeit wird eine zweite gleichzeitige Note auf
+                       derselben Taste akzeptiert. hoch -> weniger Unisono-/Doppel-Geister.
+on_nms       = 3      Non-Maximum-Suppression in frames: Onset-Maxima innerhalb von 3 Frames
+                       (= 60 ms) auf derselben Taste: nur das stärkste überlebt.
+                       hoch  -> schnelle Wiederholungen (Tremolo, Triller) werden verschluckt
+                       niedrig -> schnelle Wiederholungen bleiben erhalten.
+off_th       = 0.30   Offset-Anschwelle: ein Peak der Offset-Wahrscheinlichkeit >= off_th beendet
+                       die Note (frühestens ab onset + off_min_frames).
+                       hoch -> Noten enden seltener per "Explizit-Aus", öfter per Frame-Kriterium.
+off_min_frames = 2    kürzest mögliche Note über das Offset-Kriterium: 2 Frames = 40 ms.
+fr_th        = 0.40   Frame-Aktivität: so lange die Frame-Wahrscheinlichkeit >= fr_th ist, klingt
+                       die Note. Sinkt sie darunter (siehe fr_low_frames), endet sie.
+                       niedrig -> längere Notenausklänge, weniger Abhacken.
+fr_low_frames = 2     die Frame-Wahrscheinlichkeit muss 2 Frames am Stück (= 40 ms) unter fr_th
+                       bleiben, bevor die Note endet. hoch -> toleriert kurze Aussetzer,
+                       verhindert aber zusammenhängende Noten, die in zwei zerhackt wurden.
+min_dur      = 0.02   Mindestnotendauer in Sekunden (Offset wird nach oben geklemmt).
+
+2) EVIDENCE-REPARER  (korrigiert die Notenliste; config: kobimusic/dettato-evidence)
+-----------------------------------------------------------------------------------
+keep_th      = 0.40   Repairer-Score je Note: >= keep_th bleibt die Note, sonst wird sie
+                       verworfen (Zähler "dropped" im JSON).
+                       -> DER direkteste Qualitätsregler: hoch = sauberes MIDI mit Lücken,
+                          niedrig = mehr Noten, mehr Falschnoten.
+insert_th    = 0.60   Eine eingefügte Note ("inserted") wird nur ergänzt, wenn ihr Score
+                       >= insert_th ist. niedrig -> füllt mehr vermisste Noten, mehr Geister.
+
+3) GROUPER  (Noten -> Instrumentenspuren; config: kobimusic/dettato-grouper, "decode")
+-------------------------------------------------------------------------------------
+tau          = 0.10   Cluster-Schnitt in 24-s-Fenstern. Distanz = (1 - cos Spur-Embedding)
+                       + lam * (1 - cos Instrument-Verteilung).
+                       klein -> feinere Aufteilung: mehr, "reinere" Spuren
+                       groß  -> mehr wird zu einer Spur zusammengelegt
+tau2         = 0.40   Spur-Fusion über den ganzen Song: zusammengeführt wird, bis kein Paar
+                       näher als tau2 ist. groß -> gleiche Instrumente verschmelzen früher,
+                       klein -> mehr einzeln benannte Spuren (Split-Risiko).
+lam          = 0.50   Gewicht der Instrument-Ähnlichkeit gegenüber dem reinen Spur-Embedding.
+                       0 -> nur das "Klangverhalten" entscheidet; groß -> Instrumentenetikette
+                       dominiert das Clustern.
+min_notes    = 30     Spuren unter 30 Noten werden k-means-seitig nicht mehr verfeinert und
+                       (ohne klaren Eigenwert) geschluckt. klein -> kleine Spuren überleben eher.
+refine       = 2      Anzahl k-means-Umverteilungs-Pässe.
+absorb_frac  = 0.25   Eine Spur mit weniger als 25 % aller Songnoten bleibt nur bestehen, wenn
+                       sie klar ein eigenes Instrument ist; sonst gehen ihre Noten einzeln in
+                       die nächstgrößere ähnliche Spur. hoch -> aggressiveres Aufräumen
+                       (erhöht die bekannte Gefahr "Saxophon landet in der Klavierspur").
+absorb       = 0.30   Distanzschwelle beim Absorbieren einzelner Noten in größere Spuren.
+alpha        = 0.50   Benennung: Mischung aus Spur-Kopf-Wahrscheinlichkeit und summierten
+                       Noten-Wahrscheinlichkeiten.
+merge        = True   Spuren mit gleichem Namen werden zu einer Spur.
+
+4) DRUMS  (config: kobimusic/dettato-drums)
+-------------------------------------------
+drum_kit / orchestral_drum / timpani = 0.5   Hit-Wahrscheinlichkeit >= Schwelle -> Drum-Ereignis.
+                       hoch -> weniger, sicherere Hits; niedrig -> dichteres Drum-Muster.
+router       = 0.50   entscheidet Drum-Kit- vs. Orchester-Percussion-Modell.
+min_source_rate = 40000  Unter 40 kHz Quellrate werden Drums übersprungen (nicht tuningbar).
+
+EMPFEHLUNG FÜR CLI-PATCH (Reihenfolge nach Hebelwirkung)
+--------------------------------------------------------
+keep_th (Sauberkeit der Notenliste), on_th (Rohmaterial, Velocity-Anker beachten!),
+tau/tau2 (Spurtrennung), insert_th (Nachfüllen), v2_th (Doppelnoten), Drum-Schwellen.
+Die Werte liegen in den model config.jsons; der Patch würde sie als CLI-Flags
+überschreibbar machen, ohne die Modelle anzufassen.
+-> Das abgestimmte Benutzer-Design (Profile + 3 Feinregler) steht in feintuning-cli-design.txt.

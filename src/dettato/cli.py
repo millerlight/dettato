@@ -5,12 +5,12 @@ Folders are searched recursively and their structure is kept under OUT_DIR."""
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import sys
 import time
 
 from .audio import EXTENSIONS, AudioError
+from .tuning import PROFILES, resolve
 
 
 def gather(inputs):
@@ -29,20 +29,41 @@ def gather(inputs):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="dettato", description="Audio to multi-track MIDI.")
-    ap.add_argument("inputs", nargs="+", help="audio files or folders")
+    ap.add_argument("inputs", nargs="*", help="audio files or folders (with none, the window opens)")
     ap.add_argument("-o", "--out", default="dettato_out", help="output folder (default: dettato_out)")
+    ap.add_argument("--gui", action="store_true", help="open the window instead of transcribing")
     ap.add_argument("--device", default=None, help="cuda, mps, cpu, cuda:1, ... (default: cuda if available, else mps, else cpu)")
+    g = ap.add_argument_group("fine-tuning (thresholds only; the models themselves stay as shipped)")
+    g.add_argument("--profile", choices=sorted(PROFILES), default="normal",
+                   help="clean: fewer, safer notes - catch: keep as much as possible - noisy: live or noisy recordings "
+                        "- normal: the shipped values (default)")
+    g.add_argument("--notes", choices=("less", "normal", "more"), default=None,
+                   help="override the profile: how many notes to gather (default: whatever the profile sets)")
+    g.add_argument("--min-confidence", type=float, default=None, metavar="0..1",
+                   help="how sure the transcriber must be about an onset for it to count (default: 0.25; "
+                        "the MIDI velocities follow this anchor, they do not all get louder)")
+    g.add_argument("--stem-separation", choices=("low", "normal", "high"), default=None,
+                   help="override the profile: high keeps instruments apart, low merges them into fewer tracks")
     a = ap.parse_args(argv)
+    if a.gui or not a.inputs:
+        from .gui import main as window                    # imported here: the command line needs no PySide6
+
+        return window()
     missing = [p for p in a.inputs if not os.path.exists(p)]
     if missing:                                         # before the models load, so a mistyped path costs nothing
         sys.exit("dettato: no such file or folder: " + ", ".join(missing))
     songs = gather(a.inputs)
     if not songs:
         sys.exit("no audio files found")
-    from .pipeline import Dettato
+    from .pipeline import Dettato, write
 
-    model = Dettato.from_pretrained(a.device)
+    tuning = resolve(profile=a.profile, notes=a.notes, min_confidence=a.min_confidence, separation=a.stem_separation)
+    model = Dettato.from_pretrained(a.device, tuning)
     print(f"dettato: {len(songs)} file(s) on {model.device}", flush=True)
+    if tuning:                                          # the thresholds this run actually uses (the profile included)
+        th = model.thresholds()
+        keys = [k for k in th if k in tuning or ("separation" in tuning and k in ("tau", "tau2"))]
+        print("  thresholds: " + " ".join(f"{k}={th[k]:g}" for k in keys), flush=True)
     failed = 0
     for name, path in songs:
         t0 = time.time()
@@ -56,12 +77,9 @@ def main(argv=None):
             failed += 1
             print(f"FAILED {path}: {e!r}", flush=True)
             continue
-        base = os.path.join(a.out, name)
-        res.save_midi(base + ".mid")
-        with open(base + ".json", "w") as fh:
-            json.dump(res.summary(), fh, indent=1)
+        base = write(res, a.out, name)
         tracks = ", ".join(f"{t.name} ({len(t.notes)})" for t in res.tracks)
-        print(f"{name}: {res.seconds:.0f} s in {time.time() - t0:.0f} s -> {base}.mid: {tracks}", flush=True)
+        print(f"{name}: {res.seconds:.0f} s in {time.time() - t0:.0f} s -> {base[0]}: {tracks}", flush=True)
     sys.exit(1 if failed else 0)
 
 

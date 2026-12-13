@@ -9,13 +9,16 @@
 """
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 import torch
 
 from . import audio as A
+from . import tuning as TUNE
 from .evidence.features import MAX_S_1PASS
 from .grouper import retune
 
@@ -78,47 +81,77 @@ class Dettato:
     >>> model = Dettato.from_pretrained()          # downloads the weights from the Hugging Face Hub on first use
     >>> result = model.transcribe("song.mp3")
     >>> result.save_midi("song.mid")
+
+    Thresholds can be retuned without touching the weights (see ``tuning.py`` / ``dettato --help``):
+
+    >>> model = Dettato.from_pretrained(tuning=TUNE.resolve(profile="clean", min_confidence=0.3))
     """
 
     def __init__(self, transcriber, repairer, grouper, drums, device):
         self.transcriber, self.repairer, self.grouper, self.drums = transcriber, repairer, grouper, drums
         self.device = device
+        self.tuning = {}                            # the overrides this model was built with, if any
 
     @classmethod
-    def from_pretrained(cls, device: str | None = None):
+    def from_pretrained(cls, device: str | None = None, tuning: dict | None = None):
+        """``tuning``: internal thresholds to replace (names in ``tuning.TH``, built by ``tuning.resolve``).
+        Every stage picks what it reads out of it; an unknown name stops the run instead of being ignored."""
         from .drums import DrumTranscriber
         from .evidence import EvidenceRepairer
         from .grouper import Grouper
         from .transcriber import Transcriber
 
+        tuning = dict(tuning or {})
+        unknown = sorted(set(tuning) - set(TUNE.TH))
+        if unknown:
+            raise ValueError("unknown tuning parameter(s): " + ", ".join(unknown) + " (known: " + ", ".join(TUNE.TH) + ")")
         device = device or default_device()
-        return cls(Transcriber.from_pretrained(device), EvidenceRepairer.from_pretrained(device), Grouper.from_pretrained(device),
-                   DrumTranscriber.from_pretrained(device), device)
+        model = cls(Transcriber.from_pretrained(device, tuning), EvidenceRepairer.from_pretrained(device, tuning),
+                    Grouper.from_pretrained(device, tuning), DrumTranscriber.from_pretrained(device), device)
+        model.tuning = tuning
+        return model
+
+    def thresholds(self) -> dict:
+        """The thresholds this model actually runs with (the shipped ones unless ``tuning`` replaced them)."""
+        t, r, g = self.transcriber, self.repairer, self.grouper
+        return {"on_th": t.th["on_th"], "v2_th": t.th.get("v2_th"), "keep_th": r.keep_th, "insert_th": r.insert_th,
+                "tau": g.params["tau"], "tau2": g.params["tau2"]}
 
     @torch.no_grad()
-    def pitched(self, x, batch: int = 2):
+    def pitched(self, x, batch: int = 2, stage=None):
         """The pitched part of the pipeline on 16 kHz mono audio x: tuning -> one transcriber pass -> evidence repairer -> grouper.
-        -> (repaired notes, transcriber notes, repairer info, tracks, grouper info), all times on x's axis."""
+        -> (repaired notes, transcriber notes, repairer info, tracks, grouper info), all times on x's axis.
+
+        ``stage``: optional callback named per stage - the window paints its bar from it and raises there to stop a long
+        song early; nothing about the result changes."""
         delta, strength, shift, r = retune.ratio(x)
         y = retune.resample(x, r) if shift else x
         host = len(y) > HOST_BUF_AFTER_S * 16000 and str(self.device).startswith("cuda")
         # every 2 s: all windows (the repairer: maps + hidden); every 4 s: the windows the grouper reads (maps + hidden + stem)
+        if stage:
+            stage("transcriber")
         maps, bufs, (smaps, sbufs) = self.transcriber.run(
             y, hop_frac=0.25, batch=batch, taps=("hidden",), sub_hop_frac=0.5, sub_taps=("hidden", "stem"),
             buf_device="cpu" if host else None)
+        if stage:
+            stage("repairer")
         rep, res, rinfo = self.repairer.from_run(self.transcriber, maps, bufs.pop("hidden"))   # notes on y's time axis
         del maps, bufs
         notes = np.stack([rep["onset"], np.maximum(rep["offset"], rep["onset"] + MIN_END_S), rep["pitch"].astype(np.float64)], 1)
         if str(self.device).startswith("cuda"):
             torch.cuda.empty_cache()
+        if stage:
+            stage("grouper")
         groups, ginfo = self.grouper.group(y, notes, self.transcriber, tuning=(delta, strength, shift, r), run=(smaps, sbufs))
         if r != 1.0:                                    # the groups come back on x's axis already; so do these two
             rep, res = ({**d, "onset": d["onset"] * r, "offset": d["offset"] * r} for d in (rep, res))
         return rep, res, rinfo, groups, ginfo
 
     @torch.no_grad()
-    def transcribe(self, source, rate: int | None = None) -> Transcription:
-        """source: a path to an audio file, or a mono float32 array with its sample ``rate``."""
+    def transcribe(self, source, rate: int | None = None, stage=None) -> Transcription:
+        """source: a path to an audio file, or a mono float32 array with its sample ``rate``.
+
+        ``stage``: optional callback named per stage (see ``pitched``)."""
         from .drums import MIN_SOURCE_RATE
 
         if isinstance(source, (str, os.PathLike)):
@@ -128,12 +161,14 @@ class Dettato:
                 raise ValueError("pass the sample rate with an array")
             name, a = "<array>", A.Audio(np.asarray(source, np.float32), int(rate))
         x = a.at(16000)
-        _, _, rinfo, groups, ginfo = self.pitched(x)
+        _, _, rinfo, groups, ginfo = self.pitched(x, stage=stage)
         tracks = [Track(g["instrument"].replace("_", " "), int(g["program"]), np.asarray(g["notes"], np.float64)) for g in groups]
         info = {"notes": {"transcribed": rinfo["transcribed"], "dropped": rinfo["dropped"], "inserted": rinfo["inserted"],
                           "grouped": int(sum(len(t.notes) for t in tracks))},
-                "tuning_cents": ginfo.get("tuning_cents")}
+                "tuning_cents": ginfo.get("tuning_cents"), "thresholds": self.thresholds()}
         if a.rate >= MIN_SOURCE_RATE:
+            if stage:
+                stage("drums")
             hits = self.drums.transcribe(a.at(44100))
             if hits:
                 d = np.array([[h["onset"], h["offset"], h["pitch"], max(1, min(127, int(round(h["velocity"] * 127))))] for h in hits],
@@ -146,6 +181,39 @@ class Dettato:
 
 
 _DEFAULT: dict = {}
+
+
+def warm(device: str | None = None) -> str:
+    """Opens the device before anything else has touched the process and returns the device that will be used.
+
+    The window has to call this before Qt exists: with a ROCm torch and a ``PYTORCH_HIP_ALLOC_CONF`` /
+    ``PYTORCH_CUDA_ALLOC_CONF`` in the environment, a Qt event loop built first makes torch's own allocator config parse
+    fail ("garbage_collect_threshold is invalid") and no device can be opened any more. Warming torch first keeps the GPU
+    reachable, and a machine without one just answers ``cpu``."""
+    device = device or default_device()
+    try:
+        torch.zeros(1, device=device)
+    except Exception:  # noqa: BLE001 - the caller shows the answer as the device, the load reports real failures
+        return "cpu"
+    return device
+
+
+def write(result: Transcription, out_dir, name: str | None = None) -> tuple[Path, Path]:
+    """MIDI + the JSON summary side by side in ``out_dir`` (``name`` may hold subfolders, as the command line keeps the
+    folder structure), numbered when a file of that name is already there - nothing is ever overwritten. Used by the
+    command line and by the window."""
+    out_dir, name = Path(out_dir), name or Path(result.source).stem
+    midi = out_dir / f"{name}.mid"
+    if midi.exists():
+        existing = [int(p.name[len(name) + 1:-4]) for p in out_dir.glob(f"{name}([0-9]*).mid")]
+        midi = out_dir / f"{name}({max(existing, default=0) + 1}).mid"
+    midi.parent.mkdir(parents=True, exist_ok=True)
+    result.save_midi(str(midi))
+    js = midi.with_suffix(".json")
+    if not js.exists():                                 # an analysis of this song already there is left alone
+        with open(js, "w") as fh:
+            json.dump(result.summary(), fh, indent=1)
+    return midi, js
 
 
 def transcribe(source, rate: int | None = None, device: str | None = None) -> Transcription:

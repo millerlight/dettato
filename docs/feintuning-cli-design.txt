@@ -1,0 +1,43 @@
+DETTATO — Feintuning per CLI: entworfenes Design (Stand: Diskussionsstand, noch NICHT implementiert)
+=====================================================================================================
+Ziel: wenige, verständliche Regler statt 15 Schwellen. interne Details siehe feintuning-parameter.txt.
+
+MEISTER-REGLER (Profil, setzt mehrere Schwellen auf einmal)
+----------------------------------------------------------
+  --profile clean     weniger, dafür sichere Noten   (keep_th 0.4->0.5, v2_th 0.3->0.4)
+  --profile normal    Default, nichts geändert       (die Originalwerte des Autors)
+  --profile catch     möglichst alles mitnehmen      (keep_th 0.4->0.3, insert_th 0.6->0.5)
+  --profile noisy     Live-/Rausch-Mitschnitt        (on_th 0.25->0.35, keep_th 0.4->0.5, v2_th 0.3->0.4)
+
+FEINREGLER (überschreiben das Profil, falls beides angegeben)
+-------------------------------------------------------------
+  --notes less|normal|more      "wie viele Noten soll ich sammeln?"
+          -> keep_th  (0.5 / 0.4 / 0.3): Repairer-Schwelle, ab der eine Note bleibt
+  --min-confidence 0..1         "wie sicher muss eine Note erkannt sein, damit sie zählt?"
+          -> on_th (Rohschwelle des Transcribers)
+          WICHTIG: der Velocity-Anker (repair.py ONSET_TH) wird automatisch mitgeführt,
+          sonst verrutschen alle MIDI-Anschlagsstärken. (Deshalb NICHT "velocityThreshold"
+          genannt - der Name suggerierte Lautstärke, gemeint ist Erkennungssicherheit.)
+  --stem-separation low|normal|high   "sollen Instrumente stärker getrennt oder zusammengelegt werden?"
+          -> tau und tau2 des Groupers proportional (normal = 0.1 / 0.4)
+
+NICHT ALS FLAG GEPLANT (bleiben auf Autor-Defaults)
+---------------------------------------------------
+  on_nms, off_th, off_min_frames, fr_th, fr_low_frames, min_dur, insert_th,
+  refine, absorb_frac, absorb, alpha, merge, Drum-Schwellen, Router.
+  Begründung: ändert praktisch niemand; sind bereits benchmark-optimiert.
+  (Drum-Schwellen ggf. später nachrüsten, falls Bedarf.)
+
+BEISPIELE
+---------
+  dettato song.mp3 -o out --profile clean
+  dettato live.mp3 -o out --profile noisy --stem-separation high
+  dettato song.mp3 -o out --notes less --min-confidence 0.3
+
+UMSETZUNG (geplant, 3 Stellen)
+------------------------------
+  1. cli.py      : neue Argumente + Profil-Tabelle (Flag -> interne Werte)
+  2. pipeline.py : Dettato.from_pretrained / Transcription-Kette nimmt Overrides entgegen
+                   (die Stufen lesen ihre Schwellen heute aus der Modell-config.json ->
+                   dort sauber überschreiben, Modelle selbst bleiben unangetastet)
+  3. docs        : README-Abschnitt "Fine-tuning" (englisch, für stromaufwärts-PR geeignet)

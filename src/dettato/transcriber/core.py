@@ -14,6 +14,7 @@ import numpy as np
 import torch
 
 from .. import hub
+from ..tuning import TRANSCRIBER
 from .decode import decode
 from .frontend import N_KEYS, PITCH_LO, SR
 from .model import LaneNet
@@ -110,11 +111,13 @@ class Transcriber:
         self.hop = model.hop_out
 
     @classmethod
-    def from_pretrained(cls, device="cpu"):
+    def from_pretrained(cls, device="cpu", overrides: dict | None = None):
+        """``overrides`` may replace the shipped decoding thresholds (``tuning.TRANSCRIBER``); the weights are untouched."""
         cfg = hub.load_config("transcriber")
         model = LaneNet(**cfg["model"])
         model.load_state_dict(hub.load_state("transcriber"))
-        return cls(model, cfg["thresholds"], device)
+        th = dict(cfg["thresholds"], **hub.pick(overrides, TRANSCRIBER))
+        return cls(model, th, device)
 
     @property
     def channels(self) -> int:
