@@ -4,7 +4,11 @@
 #   .\packaging\build.ps1 -Offline     the ~110 MB of weights ride inside the bundle (no network on the target)
 #
 # Run it in PowerShell on a Windows machine - PyInstaller cannot cross-build.
-param([switch]$Offline)
+param(
+    [switch]$Offline,
+    [string]$DistPath = "packaging\dist",
+    [string]$BuildPath = "packaging\build"
+)
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path -Parent $PSCommandPath); Set-Location ..
 
@@ -22,16 +26,29 @@ if (-not (Test-Path $py)) {
 & $py packaging\make_icons.py
 if ($Offline) { & $py packaging\fetch_weights.py }
 
-if (Test-Path packaging\dist) { Remove-Item -Recurse -Force packaging\dist }
-if (Test-Path packaging\build) { Remove-Item -Recurse -Force packaging\build }
-& $py -m PyInstaller --noconfirm --distpath packaging\dist --workpath packaging\build packaging\dettato.spec
+$twin = "$DistPath-twin"
+if (Test-Path $DistPath) { Remove-Item -Recurse -Force $DistPath }
+if (Test-Path $BuildPath) { Remove-Item -Recurse -Force $BuildPath }
+if (Test-Path $twin) { Remove-Item -Recurse -Force $twin }
+if (Test-Path "$BuildPath-twin") { Remove-Item -Recurse -Force "$BuildPath-twin" }
+& $py -m PyInstaller --noconfirm --distpath $DistPath --workpath $BuildPath packaging\dettato.spec
+if ($LASTEXITCODE -ne 0) { throw "PyInstaller console build failed" }
 
 # The console exe needs a sibling with no console window, or double-clicking opens a black terminal.
 # Same spec, same content: only the .exe differs, so it can live inside the first bundle and share its _internal.
 $env:DETTATO_NAME = "dettato-gui"; $env:DETTATO_CONSOLE = "0"
-& $py -m PyInstaller --noconfirm --distpath packaging\dist-twin --workpath packaging\build packaging\dettato.spec
+& $py -m PyInstaller --noconfirm --distpath $twin --workpath "$BuildPath-twin" packaging\dettato.spec
+if ($LASTEXITCODE -ne 0) { throw "PyInstaller windowed build failed" }
 Remove-Item Env:DETTATO_NAME, Env:DETTATO_CONSOLE
-Copy-Item packaging\dist-twin\dettato-gui\dettato-gui.exe packaging\dist\dettato\
-Remove-Item -Recurse -Force packaging\dist-twin
+Copy-Item "$twin\dettato-gui\dettato-gui.exe" "$DistPath\dettato\"
+Remove-Item -Recurse -Force $twin
 
-"done: packaging\dist\dettato\dettato.exe (command line) and dettato-gui.exe (window, double-click)"
+$exe = "$DistPath\dettato\dettato.exe"
+if ($Offline) { $env:HF_HUB_OFFLINE = "1" }
+& $py packaging\smoke.py $exe
+if ($LASTEXITCODE -ne 0) { throw "Windows smoke test failed" }
+Remove-Item Env:HF_HUB_OFFLINE -ErrorAction SilentlyContinue
+$zip = "$DistPath\dettato-windows.zip"
+if (Test-Path $zip) { Remove-Item -Force $zip }
+Compress-Archive -Path "$DistPath\dettato" -DestinationPath $zip -CompressionLevel Optimal
+"done: $exe (command line), dettato-gui.exe (window), $zip"

@@ -18,6 +18,7 @@ https://download.pytorch.org/whl/cpu): a CUDA or ROCm torch triples the bundle a
 """
 import os
 from pathlib import Path
+import sys
 
 from PyInstaller.utils.hooks import collect_data_files, copy_metadata
 
@@ -74,8 +75,8 @@ def _drop(entries, needles, keep=()):
     """Throw away collected files the app never needs; entries are ``(destination, source, kind)`` tuples."""
     out = []
     for e in entries:
-        dest = str(e[0]).replace("\\", "/")
-        if any(k in dest for k in keep) or not any(n in dest for n in needles):
+        dest = str(e[0]).replace("\\", "/").casefold()
+        if any(k.casefold() in dest for k in keep) or not any(n.casefold() in dest for n in needles):
             out.append(e)
     return out
 
@@ -87,11 +88,11 @@ def _drop(entries, needles, keep=()):
 # ``import torch`` refuses to run without it.
 leftovers = ("torch/test/", "torch/bin/", "torch/include/", "torch/share/", "torchgen/",
              "PySide6/Qt/qml/", "PySide6/Qt/samples/", "PySide6/include/", "PySide6/typesystems/")
-keep_one = ("torch/bin/torch_shm_manager",)
-junk_libs = ("libamdhip64", "libhiprtc", "libhsa-runtime", "librocblas", "librocprofiler", "librocp", "libamd_comgr",
-             "libQt6Quick", "libQt6Qml", "libQt6Pdf", "libQt6Multimedia", "libQt6WebEngine", "libQt6Designer",
-             "libQt6ShaderTools", "libavcodec", "libavformat", "libavutil", "libswresample",
-             "libswscale", "libopus")
+keep_one = () if sys.platform == "win32" else ("torch/bin/torch_shm_manager",)
+junk_libs = ("amdhip64", "libhiprtc", "hsa-runtime", "librocblas", "librocprofiler", "librocp", "amd_comgr",
+             "cudnn", "torch_cuda",                         # GPU leftovers, never used by the CPU-only torch wheel
+             "Qt6Quick", "Qt6Qml", "Qt6Pdf", "Qt6Multimedia", "Qt6WebEngine", "Qt6Designer",
+             "Qt6ShaderTools", "avcodec", "avformat", "avutil", "swresample", "swscale", "libopus")
 a.datas = _drop(a.datas, leftovers, keep_one)
 a.binaries = _drop(a.binaries, leftovers + junk_libs, keep_one)
 

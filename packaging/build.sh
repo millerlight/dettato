@@ -32,5 +32,7 @@ cp packaging/dettato.desktop "$DIST/dettato/"
 BUNDLE="$(cd "$DIST/dettato" && pwd)"
 sed -i "s|@BUNDLE@|$BUNDLE|g" "$DIST/dettato/dettato.desktop"     # a launcher that finds its own icon and binary
 cp packaging/icon.png "$DIST/dettato/"
+[[ $OFFLINE -eq 1 ]] && export HF_HUB_OFFLINE=1
+"$PY" packaging/smoke.py "$DIST/dettato/dettato"
 du -sh "$DIST/dettato"
 echo "done: $DIST/dettato/dettato - command line with arguments, window without them"

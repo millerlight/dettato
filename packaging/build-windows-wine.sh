@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Build the Windows app on Linux with Wine + Windows Python + Windows PyInstaller.
+#
+#   packaging/build-windows-wine.sh           # downloads weights on the target's first start
+#   packaging/build-windows-wine.sh --offline # carries the four models inside the bundle
+#
+# Output: packaging/dist-windows/dettato/ and packaging/dist-windows/dettato-windows.zip.
+# The Linux bundle in packaging/dist/ is deliberately left untouched.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+OFFLINE=0
+[[ "${1:-}" == "--offline" ]] && OFFLINE=1
+for tool in wine curl zip; do
+    command -v "$tool" >/dev/null || { echo "missing tool: $tool" >&2; exit 1; }
+done
+if [[ -z "${DISPLAY:-}" ]]; then
+    command -v xvfb-run >/dev/null || { echo "missing xvfb-run (needed by the headless Wine installer)" >&2; exit 1; }
+fi
+
+ROOT="$(pwd)"
+export WINEPREFIX="$ROOT/.wine-pack"       # isolated: neither the user's Wine prefix nor .venv is changed
+export WINEARCH=win64
+export WINEDEBUG=-all
+CACHE=packaging/.cache
+PYTHON_VERSION="${PYTHON_VERSION:-3.13.11}"
+PYTHON_MM="${PYTHON_VERSION%.*}"
+PYTHON_TAG="${PYTHON_MM//./}"
+INSTALLER="$CACHE/python-$PYTHON_VERSION-amd64.exe"
+PY="$WINEPREFIX/drive_c/Python$PYTHON_TAG/python.exe"
+
+wine_cmd() {
+    if [[ -n "${DISPLAY:-}" ]]; then
+        wine "$@"
+    else
+        xvfb-run -a wine "$@"
+    fi
+}
+winpy() { wine_cmd "$PY" "$@"; }
+
+if [[ ! -f "$PY" ]]; then
+    mkdir -p "$CACHE"
+    if [[ ! -f "$INSTALLER" ]]; then
+        curl -fL --retry 3 -o "$INSTALLER" \
+            "https://www.python.org/ftp/python/$PYTHON_VERSION/python-$PYTHON_VERSION-amd64.exe"
+    fi
+    [[ -d "$WINEPREFIX" ]] || wine_cmd wineboot -u
+    wine_cmd "$INSTALLER" /quiet InstallAllUsers=1 "TargetDir=C:\\Python$PYTHON_TAG" \
+        Include_pip=1 Include_test=0 Include_doc=0 Include_launcher=0 PrependPath=0 Shortcuts=0
+    wineserver -w
+fi
+[[ -f "$PY" ]] || { echo "Windows Python was not installed at $PY" >&2; exit 1; }
+
+winpy -m pip install --upgrade pip
+winpy -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+winpy -m pip install -e '.[gui]' pyinstaller
+winpy 'packaging\make_icons.py'
+if [[ $OFFLINE -eq 1 ]]; then
+    # Reuse the Linux HF cache when available; the copied files are ordinary, platform-independent safetensors.
+    if [[ -x .venv/bin/python ]]; then
+        .venv/bin/python packaging/fetch_weights.py
+    else
+        winpy 'packaging\fetch_weights.py'
+    fi
+fi
+
+DIST='packaging\dist-windows'
+BUILD='packaging\build-windows'
+TWIN='packaging\dist-windows-twin'
+rm -rf packaging/dist-windows packaging/dist-windows-twin packaging/build-windows packaging/build-windows-twin
+winpy -m PyInstaller --noconfirm --distpath "$DIST" --workpath "$BUILD" 'packaging\dettato.spec'
+export DETTATO_NAME=dettato-gui DETTATO_CONSOLE=0
+winpy -m PyInstaller --noconfirm --distpath "$TWIN" --workpath "$BUILD-twin" 'packaging\dettato.spec'
+unset DETTATO_NAME DETTATO_CONSOLE
+cp packaging/dist-windows-twin/dettato-gui/dettato-gui.exe packaging/dist-windows/dettato/
+rm -rf packaging/dist-windows-twin
+
+# Execute the actual Windows binaries under Wine: CLI startup, all imports, models and a tiny CPU transcription.
+[[ $OFFLINE -eq 1 ]] && export HF_HUB_OFFLINE=1
+winpy 'packaging\smoke.py' 'packaging\dist-windows\dettato\dettato.exe'
+(cd packaging/dist-windows && zip -q -r dettato-windows.zip dettato)
+du -sh packaging/dist-windows/dettato packaging/dist-windows/dettato-windows.zip
+echo "done: packaging/dist-windows/dettato/dettato.exe (CLI), dettato-gui.exe (window), dettato-windows.zip"

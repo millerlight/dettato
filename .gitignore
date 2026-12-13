@@ -7,9 +7,15 @@ dettato_out/
 *.mid
 *.mp3
 .venv-pack/
+.wine-pack/
+packaging/.cache/
 packaging/dist/
 packaging/dist-twin/
+packaging/dist-windows/
+packaging/dist-windows-twin/
 packaging/build/
+packaging/build-windows/
+packaging/build-windows-twin/
 packaging/weights/
 packaging/icon.png
 packaging/icon.ico

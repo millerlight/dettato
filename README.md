@@ -182,8 +182,9 @@ Set `DETTATO_WEIGHTS` to a folder holding the four model repos (`dettato/`, `det
 
 ### Executable files
 
-For a double-clickable app instead of `pip install`, build one on the machine you want to ship for - PyInstaller cannot
-cross-build, so Linux is built on Linux and Windows on Windows.
+For a double-clickable app instead of `pip install`, build Linux natively. Build Windows either on Windows or directly
+on Linux with the Wine helper below (it runs Windows Python and Windows PyInstaller - PyInstaller itself does not
+cross-compile).
 
 ```bash
 packaging/build.sh              # Linux: packaging/dist/dettato/dettato
@@ -195,9 +196,22 @@ packaging/build.sh --offline    # ... carrying the ~110 MB of weights inside the
 .\packaging\build.ps1 -Offline  # ... carrying the weights inside the bundle
 ```
 
-Each script builds in its own environment (`.venv-pack`) and installs a **CPU-only** PyTorch there, so a CUDA or ROCm
-install on the build machine never ends up in the file that gets distributed; the bundle still uses a GPU when the target
-has one. The result is a folder, not a single file - a one-file bundle would unpack PyTorch at every start. Without
+On Linux with `wine`, `curl`, `zip` and `xvfb-run` installed, the same Windows build is one command. Its first run
+installs Windows Python into the isolated `.wine-pack/` prefix; nothing in the normal Wine prefix or `.venv` changes.
+
+```bash
+packaging/build-windows-wine.sh --offline
+# packaging/dist-windows/dettato/ plus dettato-windows.zip; packaging/dist/ (Linux) stays untouched
+```
+
+Both Windows build paths create the console and windowed executables, smoke-test them with a short CPU transcription,
+and zip the complete folder. The Wine build also executes that test under Wine; a release should still get a final
+launch on native Windows.
+
+The native scripts build in `.venv-pack/`; the Wine helper uses its own `.wine-pack/` prefix. All of them install a
+**CPU-only** PyTorch there, so a CUDA or ROCm install on the build machine never ends up in the file that gets distributed. These portable bundles run on CPU; use a
+source installation with the matching CUDA/ROCm PyTorch for GPU acceleration. The result is a folder, not a single file
+- a one-file bundle would unpack PyTorch at every start. Without
 `--offline` the weights download into the usual Hugging Face cache on first start. A Linux bundle measures 865 MB
 (973 MB with the weights inside): PyTorch's CPU library alone is 420 MB of it, so the scripts install a CPU-only torch
 and the spec drops what an app never loads - torch's test fixtures, its helper binaries, and Qt's Qml/Quick/Multimedia
