@@ -29,6 +29,11 @@ GPU=0; for arg in "$@"; do case "$arg" in --gpu) GPU=1 ;; esac; done
 docker run --rm "${MOUNTS[@]}" -w /src \
     -e GLIBC_MAX="$GLIBC_MAX" -e DETTATO_VENV_SUFFIX=-bullseye -e DIST="$DIST" \
     "$IMAGE" bash -euc '
+        . /etc/os-release
+        if [ "${VERSION_CODENAME:-}" = bullseye ]; then
+            # Debian 11 left the main mirrors - the archive keeps exactly the old packages this build needs
+            printf 'deb [check-valid-until=no] http://archive.debian.org/debian bullseye main\ndeb [check-valid-until=no] http://archive.debian.org/debian-security bullseye-security main\n' > /etc/apt/sources.list
+        fi
         apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
             binutils libglib2.0-0 libgl1 libegl1 libfontconfig1 libxkbcommon0 libdbus-1-3 > /dev/null
         export QT_QPA_PLATFORM=offscreen
