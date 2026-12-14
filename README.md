@@ -189,6 +189,9 @@ cross-compile).
 ```bash
 packaging/build.sh              # Linux: packaging/dist/dettato/dettato
 packaging/build.sh --offline    # ... carrying the ~110 MB of weights inside the bundle: no download, no network
+
+packaging/build-linux-docker.sh --offline        # same, but built in a Debian 11 container for ALL common Distros
+packaging/build-linux-docker.sh --offline --gpu  # ... the NVIDIA CUDA variant likewise
 ```
 
 ```powershell
@@ -209,6 +212,12 @@ Both Windows build paths create the console and windowed executables, smoke-test
 and zip the complete folder. The Wine build executes the CLI/CPU test under Wine. Wine 11 lacks Windows' system
 `icuuc.dll`, so the Qt window itself cannot be launched there; a release still needs a GUI launch on native Windows
 10/11, where this system component is present.
+
+A native Linux build collects system libraries with the build host's glibc symbols, so on a very new host the bundle
+can stop loading on older targets with a misleading "install PySide6" message. `build-linux-docker.sh` therefore runs
+the very same `build.sh` inside a Debian 11 Docker container (glibc 2.31): the bundle then runs on every Linux with
+glibc ≥ 2.30 - Ubuntu 22.04 and 24.04, Debian 12, current Fedoras - and the build aborts if any bundled library asks
+for a newer glibc. Windows bundles are unaffected by all of this.
 
 The native scripts build in `.venv-pack/`; the Wine helper uses its own `.wine-pack/` prefix. The default builds install a
 **CPU-only** PyTorch there, so a CUDA or ROCm install on the build machine never ends up in the file that gets distributed
