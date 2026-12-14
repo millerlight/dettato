@@ -37,8 +37,8 @@ def main(argv=None):
     ap.add_argument("--host", default="127.0.0.1", help="with --web: address to listen on (0.0.0.0 = whole LAN)")
     ap.add_argument("--port", type=int, default=7860, help="with --web: port (default 7860)")
     ap.add_argument("--share", action="store_true", help="with --web: also publish a public gradio.live link")
-    ap.add_argument("--root", default="", help="with --web: the only folder its explorer may browse "
-                                               "(default: the home of this machine)")
+    ap.add_argument("--root", default="", help="with --web: the only folder whose files the page serves "
+                                               "(previews, downloads; default: the home of this machine)")
     ap.add_argument("--device", default=None, help="cuda, mps, cpu, cuda:1, ... (default: cuda if available, else mps, else cpu)")
     g = ap.add_argument_group("fine-tuning (thresholds only; the models themselves stay as shipped)")
     g.add_argument("--profile", choices=sorted(PROFILES), default="normal",

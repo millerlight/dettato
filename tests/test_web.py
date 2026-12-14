@@ -171,28 +171,6 @@ def test_the_play_list_offers_what_the_queue_would_take(tmp_path):
     assert web.preview_audio(str(tmp_path / "gone.wav")) is None               # gone since the list was made
 
 
-def test_the_explorer_walks_the_servers_folders_staying_inside_its_root(tmp_path):
-    root = os.path.realpath(tmp_path)
-    music = os.path.join(root, "music")
-    os.makedirs(os.path.join(music, "band", "live"))
-    open(os.path.join(music, "band", "one.wav"), "wb").write(b"RIFF")
-    open(os.path.join(music, "band", "two.mp3"), "wb").write(b"ID3")
-    (tmp_path / "notes.txt").write_text("not audio")
-
-    folder, subs, listing, err = web.browse(music, root)          # the folder the page opens with
-    assert (folder, subs, err) == (music, ["band"], "")
-    assert listing == "0 audio file(s)"                           # a folder alone is not a song
-    folder, subs, listing, err = web.browse(os.path.join(music, "band"), root)
-    assert subs == ["live"] and listing == "2 audio file(s): one.wav, two.mp3"
-    assert web.browse(os.path.join(music, "band", "live"), root, up=True)[0] == os.path.join(music, "band")
-
-    outside = web.browse("/", root)                               # no way out of the folder --root allows
-    assert outside[0] == "/" and outside[1] == [] and "--root" in outside[3] and outside[2] == ""
-    gone = web.browse(os.path.join(root, "nowhere"), root)        # a typo keeps the text and says what is wrong
-    assert gone[0] == os.path.join(root, "nowhere") and "no such folder" in gone[3]
-    assert web.browse("", root)[0] == root                        # empty means: show the root itself
-
-
 def test_dash_web_routes_to_the_server(monkeypatch):
     seen = {}
 

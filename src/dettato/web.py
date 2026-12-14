@@ -1,7 +1,7 @@
 """dettato on a local web server - a Gradio page in the browser instead of the window.
 
 Start it with `dettato --web` (or `dettato-web`), then open http://127.0.0.1:7860 :
-pick one or many songs (or a .zip full of them, or browse a folder on this server), play any of them,
+pick one or many songs (or a .zip full of them, or pick a whole folder from your own computer), play any of them,
 pick device and fine-tuning knobs, press transcribe, download the .mid and the .json of every song or
 the whole stack as one zip. The models stay loaded on the server between songs.
 
@@ -80,9 +80,9 @@ def _paths(value):
 
 
 def gather_jobs(files=None, folder=""):
-    """The queue behind the page: the picked files first (a dropped .zip counts as the songs inside it),
-    then the audio files of a folder on this server - a browser cannot hand over a folder, so that one is
-    browsed on the server, like the output folder is a folder on the server.
+    """The queue behind the page: the picked files first (a dropped .zip counts as the songs inside it) and the
+    files of a folder picked in the browser - a browser cannot hand over the folder itself, its content arrives
+    as files, so no server path is involved anywhere. `folder` (a path ON this server) stays for scripts and tests.
     Returns ((name, path) pairs in the order of the command line, what is wrong with the inputs)."""
     from .cli import gather
 
@@ -146,30 +146,9 @@ def preview_audio(path):
 
 
 def _root(root=""):
-    """The folder the explorer may not leave: --root, defaulting to the home of the machine serving the page."""
+    """The folder whose files the page may serve (previews, downloads): --root, defaulting to the home of the
+    machine serving the page - outside it the browser gets a 403."""
     return os.path.realpath(os.path.expanduser(root or "~"))
-
-
-def browse(folder="", root="", up=False):
-    """One step in the folder tree OF THE SERVER (that is what a Windows browser cannot type here), for the page:
-    (the folder to show, its subfolders, its audio files in one line, an error or "").
-    An error keeps the text the user typed, nothing outside `root` can be reached."""
-    base, wanted = _root(root), (folder or "").strip()
-    wanted = os.path.realpath(os.path.expanduser(wanted)) if wanted else base
-    if up:
-        wanted = os.path.dirname(wanted)
-    if wanted != base and not wanted.startswith(base + os.sep):
-        return folder, [], "", f"the explorer stays inside {base} - start with --root DIR to open more"
-    if not os.path.isdir(wanted):
-        return folder, [], "", f"no such folder on this server: {folder}"
-
-    from .audio import EXTENSIONS
-
-    entries = sorted(os.scandir(wanted), key=lambda e: e.name)
-    subs = [e.name for e in entries if e.is_dir() and not e.name.startswith(".")]
-    songs = [e.name for e in entries if e.is_file() and os.path.splitext(e.name)[1].lower() in EXTENSIONS]
-    shown = ", ".join(songs[:8]) + (f" ... ({len(songs) - 8} more)" if len(songs) > 8 else "")
-    return wanted, subs, f"{len(songs)} audio file(s)" + (f": {shown}" if songs else ""), ""
 
 
 def zip_results(midis, jss, out_dir="dettato_out", name="results"):
@@ -192,7 +171,8 @@ def zip_results(midis, jss, out_dir="dettato_out", name="results"):
 def transcribe_batch(files=None, folder="", out_dir="dettato_out", device="auto",
                      profile="normal", notes=None, min_confidence=None, separation=None,
                      progress=None):
-    """The queue on the page: several picked files (zips included) and/or a browsed folder, one song after the
+    """The queue on the page: several picked files and the files of a folder picked in the browser
+    (zips included), one song after the
     other, the models loaded once for the whole stack (a second song of the same settings costs no reload).
 
     progress(done, total, name) is optional - the page draws its bar with it, tests count the calls.
@@ -201,7 +181,7 @@ def transcribe_batch(files=None, folder="", out_dir="dettato_out", device="auto"
     jobs, problems = gather_jobs(files, folder)
     if not jobs:
         return ("FAILED " + ", ".join(problems) if problems else
-                "Pick one or more audio files (or a zip of them), or browse a folder on this server."), [], [], None
+                "Pick one or more audio files (or a zip of them), or pick a whole folder on your own computer."), [], [], None
     try:
         model = _model_for(device, profile, notes, min_confidence, separation)
     except Exception as e:  # noqa: BLE001
@@ -251,26 +231,20 @@ def transcribe_file(path, out_dir="dettato_out", device="auto", profile="normal"
 
 def build(root=""):
     """The Gradio page: the same knobs as the window and the command line, side by side.
-    `root` is the folder the explorer may look at (default: the home of the machine serving the page)."""
+    `root` is the folder whose files the page may serve (default: the home of the machine serving the page)."""
     import gradio as gr               # imported here: the CLI and the tests need no Gradio
 
     with gr.Blocks(title="dettato") as demo:
-        gr.Markdown("## dettato\naudio in, MIDI + JSON out. Pick several songs (or a zip full of them), or browse a "
-                    "folder on this server: they run as one queue and the models stay loaded between them. Any song "
-                    "can be played below, and the whole stack is downloadable as one zip.")
+        gr.Markdown("## dettato\naudio in, MIDI + JSON out. Pick several songs (or a zip full of them), or pick a "
+                    "whole folder from your computer: they run as one queue and the models stay loaded between them. "
+                    "Any song can be played below, and the whole stack is downloadable as one zip.")
         with gr.Row():
             with gr.Column(scale=1):
                 songs = gr.File(file_count="multiple", type="filepath",
                                 label="songs (pick as many as you like, or a zip full of them)")
-                with gr.Accordion("a folder on this server (a browser cannot hand over a folder - browse it here)",
-                                  open=False):
-                    with gr.Row():
-                        where = gr.Textbox(value=_root(root), label="looking at", scale=5)
-                        up_btn = gr.Button("up one level", scale=1)
-                    subs = gr.Dropdown(choices=[], label="subfolders (pick one to go into it)", filterable=True)
-                    found = gr.Textbox(label="what is inside", interactive=False)
-                    add_btn = gr.Button("use this folder in the queue", variant="secondary")
-                folder = gr.Textbox(label="folder in the queue (every audio file inside it, subfolders too)")
+                folder = gr.File(file_count="directory", type="filepath",
+                                 label="or a whole folder from your computer (it works like the song card: the "
+                                        "browser hands its files to the page, the audio ones join the queue)")
                 preview = gr.Dropdown(choices=[], label="play a song of the queue", filterable=True)
                 player = gr.Audio(label="preview", type="filepath", interactive=False)
                 device = gr.Dropdown(["auto", "cpu", "cuda", "mps"], value="auto", label="device")
@@ -289,43 +263,22 @@ def build(root=""):
                 js = gr.File(label="JSON summaries", file_count="multiple")
                 archive = gr.File(label="everything in one zip")
 
-        def run(picked, fold, out_dir, device, profile, notes, min_conf, separation,
+        def run(picked, picked_folder, out_dir, device, profile, notes, min_conf, separation,
                 progress=gr.Progress()):
-            fold, err = reachable(fold)           # the queue takes a folder only if the explorer may reach it
-            if err:
-                return f"FAILED {err}", None, None, None
-            return transcribe_batch(picked, fold, out_dir, device, profile, notes, min_conf, separation,
+            # the browser hands the picked folder over as ITS files: the queue is the picked songs first,
+            # the folder files next - one stack, one line per song in the status box
+            queue = _paths(picked) + _paths(picked_folder)
+            return transcribe_batch(queue, "", out_dir, device, profile, notes, min_conf, separation,
                                     progress=lambda done, total, name: progress(
                                         done / max(total, 1), desc=f"{name} ({done}/{total})"))
 
-        def reachable(path):
-            """the queue may read a folder inside --root only - the explorer is not just typing comfort, it is also
-            the line the page does not walk over (the output folder stays free text: writing there is wanted)"""
-            path = (path or "").strip()
-            if not path:
-                return "", ""
-            shown, _subs, _listing, err = browse(path, root)
-            return ("" if err else shown), err
-
-        def show(path, up=False):
-            """one step of the explorer: where it is, what to go into next, what is inside"""
-            path, subfolders, listing, message = browse(path, root, up)
-            return path, gr.Dropdown(choices=[(s, s) for s in subfolders], value=None), listing or message
-
-        def list_songs(picked, fold):
+        def list_songs(picked, picked_folder):
             """the play-list of everything the queue would take"""
-            return gr.Dropdown(choices=song_choices(picked, fold), value=None)
-
-        explore = [where, subs, found]
-        where.change(show, where, explore)
-        up_btn.click(lambda path: show(path, True), where, explore)
-        subs.change(lambda path, sub: show(os.path.join(path, sub)) if sub else show(path), [where, subs], explore)
-        add_btn.click(lambda path: reachable(path)[0], where, folder)
+            return gr.Dropdown(choices=song_choices(_paths(picked) + _paths(picked_folder)), value=None)
 
         songs.change(list_songs, [songs, folder], preview)
         folder.change(list_songs, [songs, folder], preview)
         preview.change(preview_audio, preview, player)
-        demo.load(show, where, explore)
 
         go.click(run, inputs=[songs, folder, out_dir, device, profile, notes, min_conf, separation],
                  outputs=[status, midi, js, archive])   # exactly the order transcribe_batch returns them in
@@ -338,7 +291,7 @@ def serve(host="127.0.0.1", port=7860, share=False, root=""):
 
     device = warm()
     base = _root(root)
-    print(f"dettato web: http://{host}:{port}  (torch device: {device}, explorer root: {base})", flush=True)
+    print(f"dettato web: http://{host}:{port}  (torch device: {device}, serving files under: {base})", flush=True)
     demo = build(root)
     import gradio as gr
 
