@@ -23,6 +23,8 @@ class FakeModel:
     def transcribe(self, source, rate=None, stage=None):
         if not os.path.exists(source):                  # like the real pipeline: a bad path names the file
             raise audio.AudioError(f"{source}: no such file")
+        if "bad" in str(source):                        # like a broken file inside a folder
+            raise audio.AudioError(f"{source}: cannot decode")
         return FakeResult(source)
 
 
@@ -78,6 +80,42 @@ def test_a_blank_min_confidence_from_the_page_still_transcribes(tmp_path):
     song.write_bytes(b"RIFF")
     status, midi, js = web.transcribe_file(str(song), str(tmp_path / "out"), min_confidence=0)
     assert status.startswith("done on cpu") and midi and js
+
+
+def test_a_folder_of_songs_runs_as_one_queue(tmp_path):
+    songs = tmp_path / "songs"
+    (songs / "band" / "live").mkdir(parents=True)
+    for name in ("one", "band/live/two", "badthree"):
+        (songs / (name + ".wav")).write_bytes(b"RIFF")
+    (songs / "notes.txt").write_text("not audio")       # a folder brings only the audio files in
+    seen = []
+    status, midis, jss = web.transcribe_batch(folder=str(songs), out_dir=str(tmp_path / "out"),
+                                              progress=lambda done, total, name: seen.append(name))
+    assert status.startswith("3 song(s) on cpu") and status.endswith("models stay loaded")
+    assert "2 written, 1 failed" in status and "2/3" in status   # the bad file counts, the queue goes on
+    out = str(tmp_path / "out")
+    assert sorted(os.path.relpath(p, out) for p in midis) == [os.path.join("band", "live", "two.mid"), "one.mid"]
+    assert len(jss) == 2 and seen[:3] == ["badthree", "one", "band/live/two"] and seen[-1] == "done"
+
+
+def test_picked_files_and_a_folder_run_in_one_stack(tmp_path):
+    picked = tmp_path / "picked.wav"
+    picked.write_bytes(b"RIFF")
+    songs = tmp_path / "songs"
+    songs.mkdir()
+    (songs / "second.wav").write_bytes(b"RIFF")
+    status, midis, jss = web.transcribe_batch([str(picked), {"path": str(picked)}, str(picked)],
+                                              mic={"path": str(picked)}, folder=str(songs),
+                                              out_dir=str(tmp_path / "out"))
+    assert status.startswith("5 song(s) on cpu") and len(midis) == len(jss) == 5   # duplicates included
+    names = sorted(os.path.basename(p) for p in midis)
+    assert names == ["picked(1).mid", "picked(2).mid", "picked(3).mid", "picked.mid", "second.mid"]  # nothing overwritten
+
+
+def test_an_empty_queue_names_what_is_missing(tmp_path):
+    assert web.transcribe_batch(out_dir=str(tmp_path / "out"))[0].startswith("Pick one or more")
+    status, midis, jss = web.transcribe_batch(folder=str(tmp_path / "nowhere"))
+    assert status.startswith("FAILED no such folder") and not midis and not jss
 
 
 def test_dash_web_routes_to_the_server(monkeypatch):

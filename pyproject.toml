@@ -66,6 +66,9 @@ dettato = "dettato.cli:main"
 dettato-gui = "dettato.gui:main"
 dettato-web = "dettato.web:main"
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]     # without this, a bare `pytest` collects packaging/dist-windows-gpu/ (57 errors)
+
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["dettato*"]

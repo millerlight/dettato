@@ -205,8 +205,10 @@ def write(result: Transcription, out_dir, name: str | None = None) -> tuple[Path
     out_dir, name = Path(out_dir), name or Path(result.source).stem
     midi = out_dir / f"{name}.mid"
     if midi.exists():
-        existing = [int(p.name[len(name) + 1:-4]) for p in out_dir.glob(f"{name}([0-9]*).mid")]
-        midi = out_dir / f"{name}({max(existing, default=0) + 1}).mid"
+        stem = midi.stem              # ``name`` may hold subfolders, the stem of the file does not
+        tagged = [p.name[len(stem) + 1:].split(")")[0] for p in midi.parent.glob(f"{stem}([0-9]*).mid")]
+        existing = [int(n) for n in tagged if n.isdigit()]
+        midi = midi.parent / f"{stem}({max(existing, default=0) + 1}).mid"
     midi.parent.mkdir(parents=True, exist_ok=True)
     result.save_midi(str(midi))
     js = midi.with_suffix(".json")

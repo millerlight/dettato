@@ -161,9 +161,14 @@ pip install "dettato[web]"     # Gradio is an optional extra too
 dettato --web                  # or: dettato-web   ->  http://127.0.0.1:7860
 ```
 
-The same controls in the browser: upload a song (or use the microphone), pick the device, the profile and the
-three fine-tuning knobs, press `transcribe`, download the `.mid` and the `.json`. The models stay loaded on the
+The same controls in the browser: pick one or many songs at once (or record one with the microphone, or name a
+folder on the server machine - every audio file inside it, subfolders included), pick the device, the profile and the
+three fine-tuning knobs, press `transcribe`, download the `.mid` and the `.json` of every song. A stack runs one song
+after the other, the models are loaded once for the whole stack, and one unreadable file only counts - the rest of the
+stack keeps going. The models stay loaded on the
 server between songs, and the same naming applies: nothing is ever overwritten, a repeat becomes `song (1).mid`.
+A folder picked in the browser is not a folder to the browser, so the folder field is a path on the server, like the
+output folder is.
 `--host 0.0.0.0` serves the whole LAN, `--port` picks another port, `--share` publishes a public gradio.live link
 (off by default - the server listens on localhost only).
 
