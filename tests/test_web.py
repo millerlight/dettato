@@ -1,5 +1,6 @@
 """The web worker and the --web route: plain python, no Gradio, no weights, no network."""
 import os
+import zipfile
 
 import pytest
 
@@ -89,13 +90,15 @@ def test_a_folder_of_songs_runs_as_one_queue(tmp_path):
         (songs / (name + ".wav")).write_bytes(b"RIFF")
     (songs / "notes.txt").write_text("not audio")       # a folder brings only the audio files in
     seen = []
-    status, midis, jss = web.transcribe_batch(folder=str(songs), out_dir=str(tmp_path / "out"),
-                                              progress=lambda done, total, name: seen.append(name))
+    status, midis, jss, archive = web.transcribe_batch(folder=str(songs), out_dir=str(tmp_path / "out"),
+                                                       progress=lambda done, total, name: seen.append(name))
     assert status.startswith("3 song(s) on cpu") and status.endswith("models stay loaded")
     assert "2 written, 1 failed" in status and "2/3" in status   # the bad file counts, the queue goes on
     out = str(tmp_path / "out")
     assert sorted(os.path.relpath(p, out) for p in midis) == [os.path.join("band", "live", "two.mid"), "one.mid"]
     assert len(jss) == 2 and seen[:3] == ["badthree", "one", "band/live/two"] and seen[-1] == "done"
+    assert sorted(n.replace(os.sep, "/") for n in zipfile.ZipFile(archive).namelist()) == [
+        "band/live/two.json", "band/live/two.mid", "one.json", "one.mid"]   # failures are only counted, never packed
 
 
 def test_picked_files_and_a_folder_run_in_one_stack(tmp_path):
@@ -104,26 +107,98 @@ def test_picked_files_and_a_folder_run_in_one_stack(tmp_path):
     songs = tmp_path / "songs"
     songs.mkdir()
     (songs / "second.wav").write_bytes(b"RIFF")
-    status, midis, jss = web.transcribe_batch([str(picked), {"path": str(picked)}, str(picked)],
-                                              mic={"path": str(picked)}, folder=str(songs),
-                                              out_dir=str(tmp_path / "out"))
-    assert status.startswith("5 song(s) on cpu") and len(midis) == len(jss) == 5   # duplicates included
+    status, midis, jss, _archive = web.transcribe_batch([str(picked), {"path": str(picked)}, str(picked)],
+                                                        folder=str(songs), out_dir=str(tmp_path / "out"))
+    assert status.startswith("4 song(s) on cpu") and len(midis) == len(jss) == 4   # duplicates included
     names = sorted(os.path.basename(p) for p in midis)
-    assert names == ["picked(1).mid", "picked(2).mid", "picked(3).mid", "picked.mid", "second.mid"]  # nothing overwritten
+    assert names == ["picked(1).mid", "picked(2).mid", "picked.mid", "second.mid"]  # nothing overwritten
 
 
 def test_an_empty_queue_names_what_is_missing(tmp_path):
-    assert web.transcribe_batch(out_dir=str(tmp_path / "out"))[0].startswith("Pick one or more")
-    status, midis, jss = web.transcribe_batch(folder=str(tmp_path / "nowhere"))
-    assert status.startswith("FAILED no such folder") and not midis and not jss
+    empty = web.transcribe_batch(out_dir=str(tmp_path / "out"))
+    assert empty[0].startswith("Pick one or more") and empty[1:] == ([], [], None)
+    status, midis, jss, archive = web.transcribe_batch(folder=str(tmp_path / "nowhere"))
+    assert status.startswith("FAILED no such folder") and not midis and not jss and archive is None
+
+
+def test_every_result_of_the_stack_comes_as_one_zip(tmp_path):
+    out = tmp_path / "out"
+    songs = tmp_path / "songs"
+    (songs / "sub").mkdir(parents=True)
+    (songs / "one.wav").write_bytes(b"RIFF")
+    (songs / "sub" / "two.wav").write_bytes(b"RIFF")
+    status, midis, jss, archive = web.transcribe_batch(folder=str(songs), out_dir=str(out))
+    assert archive == str(out / "results.zip") and "results.zip" in status
+    inside = sorted(n.replace(os.sep, "/") for n in zipfile.ZipFile(archive).namelist())
+    assert inside == ["one.json", "one.mid", "sub/two.json", "sub/two.mid"]   # subfolders as written
+    assert web.zip_results(midis, jss, str(out)) == str(out / "results(1).zip")  # nothing overwritten
+    assert web.zip_results([], [], str(out)) is None       # nothing to pack
+
+
+def test_a_dropped_zip_runs_as_the_songs_inside_it(tmp_path):
+    archive = tmp_path / "songs.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("one.wav", "RIFF")
+        z.writestr("band/live/two.wav", "RIFF")           # the subfolder of the zip is kept
+        z.writestr("notes.txt", "not audio")              # only audio counts, as in a folder
+        z.writestr("../escape.wav", "RIFF")               # nothing outside the unzipped folder is written
+    status, midis, jss, _zip = web.transcribe_batch([{"name": str(archive)}], out_dir=str(tmp_path / "out"))
+    assert status.startswith("2 song(s) on cpu") and "2 written, 0 failed" in status
+    assert sorted(os.path.basename(p) for p in midis) == ["one.mid", "two.mid"]
+    assert not (tmp_path / "escape.wav").exists()
+
+
+def test_a_zip_that_will_not_open_only_counts(tmp_path):
+    (tmp_path / "broken.zip").write_bytes(b"not a zip")
+    song = tmp_path / "one.wav"
+    song.write_bytes(b"RIFF")
+    status, midis, jss, _zip = web.transcribe_batch([str(tmp_path / "broken.zip"), str(song)],
+                                                    out_dir=str(tmp_path / "out"))
+    assert "broken.zip" in status and "1 written, 1 failed" in status and len(midis) == 1
+
+
+def test_the_play_list_offers_what_the_queue_would_take(tmp_path):
+    picked = tmp_path / "picked.wav"
+    picked.write_bytes(b"RIFF")
+    songs = tmp_path / "songs"
+    (songs / "sub").mkdir(parents=True)
+    (songs / "one.wav").write_bytes(b"RIFF")
+    (songs / "sub" / "two.wav").write_bytes(b"RIFF")
+    choices = web.song_choices([{"name": str(picked)}], str(songs))
+    assert [name for name, _path in choices] == ["picked", "one", "sub/two"]
+    assert web.preview_audio(dict(choices)["one"]) == str(songs / "one.wav")   # picking it plays that file
+    assert web.preview_audio(None) is None
+    assert web.preview_audio(str(tmp_path / "gone.wav")) is None               # gone since the list was made
+
+
+def test_the_explorer_walks_the_servers_folders_staying_inside_its_root(tmp_path):
+    root = os.path.realpath(tmp_path)
+    music = os.path.join(root, "music")
+    os.makedirs(os.path.join(music, "band", "live"))
+    open(os.path.join(music, "band", "one.wav"), "wb").write(b"RIFF")
+    open(os.path.join(music, "band", "two.mp3"), "wb").write(b"ID3")
+    (tmp_path / "notes.txt").write_text("not audio")
+
+    folder, subs, listing, err = web.browse(music, root)          # the folder the page opens with
+    assert (folder, subs, err) == (music, ["band"], "")
+    assert listing == "0 audio file(s)"                           # a folder alone is not a song
+    folder, subs, listing, err = web.browse(os.path.join(music, "band"), root)
+    assert subs == ["live"] and listing == "2 audio file(s): one.wav, two.mp3"
+    assert web.browse(os.path.join(music, "band", "live"), root, up=True)[0] == os.path.join(music, "band")
+
+    outside = web.browse("/", root)                               # no way out of the folder --root allows
+    assert outside[0] == "/" and outside[1] == [] and "--root" in outside[3] and outside[2] == ""
+    gone = web.browse(os.path.join(root, "nowhere"), root)        # a typo keeps the text and says what is wrong
+    assert gone[0] == os.path.join(root, "nowhere") and "no such folder" in gone[3]
+    assert web.browse("", root)[0] == root                        # empty means: show the root itself
 
 
 def test_dash_web_routes_to_the_server(monkeypatch):
     seen = {}
 
-    def fake_serve(host, port, share):
-        seen.update(host=host, port=port, share=share)
+    def fake_serve(host, port, share, root):
+        seen.update(host=host, port=port, share=share, root=root)
 
     monkeypatch.setattr(web, "serve", fake_serve)
-    assert cli.main(["--web", "--host", "0.0.0.0", "--port", "7999", "--share"]) == 0
-    assert seen == {"host": "0.0.0.0", "port": 7999, "share": True}
+    assert cli.main(["--web", "--host", "0.0.0.0", "--port", "7999", "--share", "--root", "/srv/Music"]) == 0
+    assert seen == {"host": "0.0.0.0", "port": 7999, "share": True, "root": "/srv/Music"}

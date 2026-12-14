@@ -161,14 +161,18 @@ pip install "dettato[web]"     # Gradio is an optional extra too
 dettato --web                  # or: dettato-web   ->  http://127.0.0.1:7860
 ```
 
-The same controls in the browser: pick one or many songs at once (or record one with the microphone, or name a
-folder on the server machine - every audio file inside it, subfolders included), pick the device, the profile and the
-three fine-tuning knobs, press `transcribe`, download the `.mid` and the `.json` of every song. A stack runs one song
-after the other, the models are loaded once for the whole stack, and one unreadable file only counts - the rest of the
-stack keeps going. The models stay loaded on the
-server between songs, and the same naming applies: nothing is ever overwritten, a repeat becomes `song (1).mid`.
-A folder picked in the browser is not a folder to the browser, so the folder field is a path on the server, like the
-output folder is.
+The same controls in the browser: pick one or many songs at once - or a `.zip` full of them, which is how a folder of
+songs reaches a browser - or browse a folder on the server machine with the folder explorer (every audio file inside
+it, subfolders included). Any song of that queue can be played on the page before transcribing. Pick the device, the
+profile and the three fine-tuning knobs, press `transcribe`, and download the `.mid` and the `.json` of every song or
+the whole stack as one `results.zip`. A stack runs one song after the other, the models are loaded once for the whole
+stack, and one unreadable file only counts - the rest keeps going. The models stay loaded on the server between songs,
+and the same naming applies: nothing is ever overwritten, a repeat becomes `song(1).mid` and a second stack gets
+`results(1).zip`.
+The explorer walks the folder given by `--root` and nothing else (default: the home of the machine serving the page);
+a folder outside it is refused, in the explorer and in the queue - a Windows path like `C:\Music` cannot mean anything
+on the server, so browse instead of typing. Gradio is started with `allowed_paths=[root]`, so those songs can be
+played in the browser while nothing else on the machine is reachable.
 `--host 0.0.0.0` serves the whole LAN, `--port` picks another port, `--share` publishes a public gradio.live link
 (off by default - the server listens on localhost only).
 
