@@ -240,14 +240,16 @@ def build(root=""):
     with gr.Blocks(title="dettato") as demo:
         gr.Markdown("## dettato\naudio in, MIDI + JSON out. Pick several songs - open the folder they live in and\n"
                     "select them all, the dialog shows the audio files (and zips) of every folder: they run as one "
-                    "queue and the models stay loaded between them. The last song you picked plays right below, the "
-                    "clear button empties everything, and the whole stack is downloadable as one zip.")
+                    "queue and the models stay loaded between them. The last song you picked plays right below and "
+                    "'back to the start' rewinds it; the clear button empties everything, and the whole stack is "
+                    "downloadable as one zip.")
         with gr.Row():
             with gr.Column(scale=1):
                 songs = gr.File(file_count="multiple", type="filepath", file_types=list(EXTENSIONS) + [".zip"],
                                 label="songs (open the folder they live in and select them all - the dialog shows "
                                         "the audio files and zips of every folder, nothing else)")
                 player = gr.Audio(label="preview (the last song you picked)", type="filepath", interactive=False)
+                replay = gr.Button("back to the start")
                 device = gr.Dropdown(["auto", "cpu", "cuda", "mps"], value="auto", label="device")
                 profile = gr.Dropdown(sorted(PROFILES), value="normal", label="profile")
                 with gr.Row():
@@ -283,6 +285,10 @@ def build(root=""):
             return None, None, "", None, None, None
 
         songs.change(show_song, songs, player)
+        # the player reloads the same song from its beginning: the js sets the browser's play heads to zero first,
+        # show_song hands the song back in, so even the very same song starts at 0 again
+        replay.click(show_song, songs, player,
+                     js="() => { document.querySelectorAll('audio').forEach(a => { a.currentTime = 0; a.pause(); }); }")
 
         go.click(run, inputs=[songs, out_dir, device, profile, notes, min_conf, separation],
                  outputs=[status, midi, js, archive])   # exactly the order transcribe_batch returns them in
