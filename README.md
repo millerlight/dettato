@@ -161,12 +161,12 @@ pip install "dettato[web]"     # Gradio is an optional extra too
 dettato --web                  # or: dettato-web   ->  http://127.0.0.1:7860
 ```
 
-The same controls in the browser: pick one or many songs at once - or a `.zip` full of them - or pick a whole
-folder from your own computer with the folder card, which works exactly like the song card: the browser hands its
-files over to the page (only audio files show up on the card and are uploaded), so a folder on Windows and a server
-on Linux is no problem and no server path is typed
-anywhere. The audio files of the folder join the queue (subfolders arrive flattened; a repeat becomes
-`song(1).mid`, nothing is overwritten). Any song of that queue can be played on the page before transcribing.
+The same controls in the browser: pick one or many songs at once - or a `.zip` full of them. The song dialog IS the
+folder picker: it shows only the audio files (and zips) of every folder it opens, so you open the folder on your own
+computer and select them all - what is inside is visible before anything is picked, unmatchable files stay hidden and
+never cause an error, and no server path is typed anywhere. (Songs in deeper subfolders are picked along by zipping
+the folder: the zip opens up to its songs and keeps its subfolders.) Any song of the queue can be played on the page
+before transcribing.
 Pick the device, the
 profile and the three fine-tuning knobs, press `transcribe`, and download the `.mid` and the `.json` of every song or
 the whole stack as one `results.zip`. A stack runs one song after the other, the models are loaded once for the whole

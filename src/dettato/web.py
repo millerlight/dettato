@@ -1,7 +1,8 @@
 """dettato on a local web server - a Gradio page in the browser instead of the window.
 
 Start it with `dettato --web` (or `dettato-web`), then open http://127.0.0.1:7860 :
-pick one or many songs (or a .zip full of them, or pick a whole folder from your own computer), play any of them,
+pick one or many songs - a folder opened in the song dialog counts as all its songs, a .zip as the songs inside
+it -, play any of them,
 pick device and fine-tuning knobs, press transcribe, download the .mid and the .json of every song or
 the whole stack as one zip. The models stay loaded on the server between songs.
 
@@ -80,9 +81,9 @@ def _paths(value):
 
 
 def gather_jobs(files=None, folder=""):
-    """The queue behind the page: the picked files first (a dropped .zip counts as the songs inside it) and the
-    files of a folder picked in the browser - a browser cannot hand over the folder itself, its content arrives
-    as files, so no server path is involved anywhere. `folder` (a path ON this server) stays for scripts and tests.
+    """The queue behind the page: the picked files (a dropped .zip counts as the songs inside it; a folder opened
+    in the song dialog is nothing but the files that were selected there, so no server path is involved anywhere).
+    `folder` (a path ON this server) stays for scripts and tests.
     Returns ((name, path) pairs in the order of the command line, what is wrong with the inputs)."""
     from .cli import gather
 
@@ -171,8 +172,8 @@ def zip_results(midis, jss, out_dir="dettato_out", name="results"):
 def transcribe_batch(files=None, folder="", out_dir="dettato_out", device="auto",
                      profile="normal", notes=None, min_confidence=None, separation=None,
                      progress=None):
-    """The queue on the page: several picked files and the files of a folder picked in the browser
-    (zips included), one song after the
+    """The queue on the page: several picked files (a folder opened in the song dialog counts as its selected
+    files, zips included), one song after the
     other, the models loaded once for the whole stack (a second song of the same settings costs no reload).
 
     progress(done, total, name) is optional - the page draws its bar with it, tests count the calls.
@@ -181,7 +182,7 @@ def transcribe_batch(files=None, folder="", out_dir="dettato_out", device="auto"
     jobs, problems = gather_jobs(files, folder)
     if not jobs:
         return ("FAILED " + ", ".join(problems) if problems else
-                "Pick one or more audio files (or a zip of them), or pick a whole folder on your own computer."), [], [], None
+                "Pick one or more audio files (or a zip of them): open the folder they live in and select them all."), [], [], None
     try:
         model = _model_for(device, profile, notes, min_confidence, separation)
     except Exception as e:  # noqa: BLE001
@@ -233,20 +234,18 @@ def build(root=""):
     """The Gradio page: the same knobs as the window and the command line, side by side.
     `root` is the folder whose files the page may serve (default: the home of the machine serving the page)."""
     import gradio as gr               # imported here: the CLI and the tests need no Gradio
-    from .audio import EXTENSIONS     # the folder card shows and uploads its audio files, nothing else
+    from .audio import EXTENSIONS     # the song dialog of the page shows its audio files (and zips), nothing else
 
     with gr.Blocks(title="dettato") as demo:
-        gr.Markdown("## dettato\naudio in, MIDI + JSON out. Pick several songs (or a zip full of them), or pick a "
-                    "whole folder from your computer: they run as one queue and the models stay loaded between them. "
-                    "Any song can be played below, and the whole stack is downloadable as one zip.")
+        gr.Markdown("## dettato\naudio in, MIDI + JSON out. Pick several songs - open the folder they live in and\n"
+                    "select them all, the dialog shows the audio files (and zips) of every folder: they run as one "
+                    "queue and the models stay loaded between them. Any song can be played below, and the whole "
+                    "stack is downloadable as one zip.")
         with gr.Row():
             with gr.Column(scale=1):
-                songs = gr.File(file_count="multiple", type="filepath",
-                                label="songs (pick as many as you like, or a zip full of them)")
-                folder = gr.File(file_count="directory", type="filepath", file_types=list(EXTENSIONS),
-                                 label="or a whole folder from your computer (it works like the song card: the "
-                                        "browser hands its audio files to the page - the mp3, wav, ... inside "
-                                        "show up on the card and join the queue)")
+                songs = gr.File(file_count="multiple", type="filepath", file_types=list(EXTENSIONS) + [".zip"],
+                                label="songs (open the folder they live in and select them all - the dialog shows "
+                                        "the audio files and zips of every folder, nothing else)")
                 preview = gr.Dropdown(choices=[], label="play a song of the queue", filterable=True)
                 player = gr.Audio(label="preview", type="filepath", interactive=False)
                 device = gr.Dropdown(["auto", "cpu", "cuda", "mps"], value="auto", label="device")
@@ -265,24 +264,21 @@ def build(root=""):
                 js = gr.File(label="JSON summaries", file_count="multiple")
                 archive = gr.File(label="everything in one zip")
 
-        def run(picked, picked_folder, out_dir, device, profile, notes, min_conf, separation,
+        def run(picked, out_dir, device, profile, notes, min_conf, separation,
                 progress=gr.Progress()):
-            # the browser hands the picked folder over as ITS files: the queue is the picked songs first,
-            # the folder files next - one stack, one line per song in the status box
-            queue = _paths(picked) + _paths(picked_folder)
-            return transcribe_batch(queue, "", out_dir, device, profile, notes, min_conf, separation,
+            # one stack, one line per song in the status box
+            return transcribe_batch(_paths(picked), "", out_dir, device, profile, notes, min_conf, separation,
                                     progress=lambda done, total, name: progress(
                                         done / max(total, 1), desc=f"{name} ({done}/{total})"))
 
-        def list_songs(picked, picked_folder):
+        def list_songs(picked):
             """the play-list of everything the queue would take"""
-            return gr.Dropdown(choices=song_choices(_paths(picked) + _paths(picked_folder)), value=None)
+            return gr.Dropdown(choices=song_choices(_paths(picked)), value=None)
 
-        songs.change(list_songs, [songs, folder], preview)
-        folder.change(list_songs, [songs, folder], preview)
+        songs.change(list_songs, songs, preview)
         preview.change(preview_audio, preview, player)
 
-        go.click(run, inputs=[songs, folder, out_dir, device, profile, notes, min_conf, separation],
+        go.click(run, inputs=[songs, out_dir, device, profile, notes, min_conf, separation],
                  outputs=[status, midi, js, archive])   # exactly the order transcribe_batch returns them in
     return demo
 
