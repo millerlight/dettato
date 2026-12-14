@@ -165,8 +165,8 @@ The same controls in the browser: pick one or many songs at once - or a `.zip` f
 folder picker: it shows only the audio files (and zips) of every folder it opens, so you open the folder on your own
 computer and select them all - what is inside is visible before anything is picked, unmatchable files stay hidden and
 never cause an error, and no server path is typed anywhere. (Songs in deeper subfolders are picked along by zipping
-the folder: the zip opens up to its songs and keeps its subfolders.) Any song of the queue can be played on the page
-before transcribing.
+the folder: the zip opens up to its songs and keeps its subfolders.) The last song you picked plays right away in
+the preview below, and a `clear` button empties the songs, the status and the results in one click.
 Pick the device, the
 profile and the three fine-tuning knobs, press `transcribe`, and download the `.mid` and the `.json` of every song or
 the whole stack as one `results.zip`. A stack runs one song after the other, the models are loaded once for the whole

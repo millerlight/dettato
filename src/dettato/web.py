@@ -2,7 +2,7 @@
 
 Start it with `dettato --web` (or `dettato-web`), then open http://127.0.0.1:7860 :
 pick one or many songs - a folder opened in the song dialog counts as all its songs, a .zip as the songs inside
-it -, play any of them,
+it -, the last picked one plays right away,
 pick device and fine-tuning knobs, press transcribe, download the .mid and the .json of every song or
 the whole stack as one zip. The models stay loaded on the server between songs.
 
@@ -135,13 +135,14 @@ def _unzip(path):
 
 
 def song_choices(files=None, folder="", limit=300):
-    """(name, path) pairs for the play-list on the page: exactly the songs the queue would take, in its order."""
+    """(name, path) pairs: exactly the songs the queue would take, in its order (the page previews its last
+    picked song itself, scripts and tests use this)."""
     jobs, _missing = gather_jobs(files, folder)
     return [(name, path) for name, path in jobs[:limit]]
 
 
 def preview_audio(path):
-    """The song picked in the play-list, as the player wants it (None if it is gone)."""
+    """A song of the queue, as the player wants it (None if it is gone)."""
     path = (_paths(path) or [""])[0]
     return path if path and os.path.isfile(path) else None
 
@@ -239,15 +240,14 @@ def build(root=""):
     with gr.Blocks(title="dettato") as demo:
         gr.Markdown("## dettato\naudio in, MIDI + JSON out. Pick several songs - open the folder they live in and\n"
                     "select them all, the dialog shows the audio files (and zips) of every folder: they run as one "
-                    "queue and the models stay loaded between them. Any song can be played below, and the whole "
-                    "stack is downloadable as one zip.")
+                    "queue and the models stay loaded between them. The last song you picked plays right below, the "
+                    "clear button empties everything, and the whole stack is downloadable as one zip.")
         with gr.Row():
             with gr.Column(scale=1):
                 songs = gr.File(file_count="multiple", type="filepath", file_types=list(EXTENSIONS) + [".zip"],
                                 label="songs (open the folder they live in and select them all - the dialog shows "
                                         "the audio files and zips of every folder, nothing else)")
-                preview = gr.Dropdown(choices=[], label="play a song of the queue", filterable=True)
-                player = gr.Audio(label="preview", type="filepath", interactive=False)
+                player = gr.Audio(label="preview (the last song you picked)", type="filepath", interactive=False)
                 device = gr.Dropdown(["auto", "cpu", "cuda", "mps"], value="auto", label="device")
                 profile = gr.Dropdown(sorted(PROFILES), value="normal", label="profile")
                 with gr.Row():
@@ -257,7 +257,9 @@ def build(root=""):
                 min_conf = gr.Number(value=None, minimum=0.0, maximum=1.0, step=0.05,
                                      label="min confidence (blank = profile default)")
                 out_dir = gr.Textbox(value="dettato_out", label="output folder (on this server)")
-                go = gr.Button("transcribe", variant="primary")
+                with gr.Row():
+                    go = gr.Button("transcribe", variant="primary")
+                    clear = gr.Button("clear")
             with gr.Column(scale=1):
                 status = gr.Textbox(label="status", lines=8, interactive=False)
                 midi = gr.File(label="MIDI files", file_count="multiple")
@@ -271,15 +273,20 @@ def build(root=""):
                                     progress=lambda done, total, name: progress(
                                         done / max(total, 1), desc=f"{name} ({done}/{total})"))
 
-        def list_songs(picked):
-            """the play-list of everything the queue would take"""
-            return gr.Dropdown(choices=song_choices(_paths(picked)), value=None)
+        def show_song(picked):
+            """the song just picked goes straight into the player (the empty card empties it too)"""
+            paths = _paths(picked)
+            return preview_audio(paths[-1]) if paths else None
 
-        songs.change(list_songs, songs, preview)
-        preview.change(preview_audio, preview, player)
+        def wipe():
+            """the songs, the player, the status and the results back to empty - the knobs keep their settings"""
+            return None, None, "", None, None, None
+
+        songs.change(show_song, songs, player)
 
         go.click(run, inputs=[songs, out_dir, device, profile, notes, min_conf, separation],
                  outputs=[status, midi, js, archive])   # exactly the order transcribe_batch returns them in
+        clear.click(wipe, None, [songs, player, status, midi, js, archive])
     return demo
 
 
