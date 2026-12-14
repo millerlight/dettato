@@ -166,8 +166,8 @@ folder picker: it shows only the audio files (and zips) of every folder it opens
 computer and select them all - what is inside is visible before anything is picked, unmatchable files stay hidden and
 never cause an error, and no server path is typed anywhere. (Songs in deeper subfolders are picked along by zipping
 the folder: the zip opens up to its songs and keeps its subfolders.) The last song you picked plays right away in
-the player below; the grey square button before its arrow toggles play and stop (stop winds back to second zero),
-and a `clear` button empties the songs, the status and the results in one click.
+the player below with its own play, pause and seek controls, and a `clear` button empties the songs, the status and
+the results in one click.
 Pick the device, the
 profile and the three fine-tuning knobs, press `transcribe`, and download the `.mid` and the `.json` of every song or
 the whole stack as one `results.zip`. A stack runs one song after the other, the models are loaded once for the whole

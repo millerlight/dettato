@@ -24,8 +24,6 @@ MISSING = 'dettato: the web interface needs Gradio -  pip install "dettato[web]"
 
 DEFAULT = "profile default"          # what the dropdowns show for "leave it to the profile"
 
-SQUARE_CSS = ".dettato-square { min-width: 44px; max-width: 44px; height: 44px; padding: 0; font-size: 17px; }"
-
 _models: dict = {}                   # (device, thresholds) -> loaded Dettato, like the window's model_key
 
 
@@ -242,20 +240,15 @@ def build(root=""):
     with gr.Blocks(title="dettato") as demo:
         gr.Markdown("## dettato\naudio in, MIDI + JSON out. Pick several songs - open the folder they live in and\n"
                     "select them all, the dialog shows the audio files (and zips) of every folder: they run as one "
-                    "queue and the models stay loaded between them. The last song you picked plays right below - the "
-                    "grey square before its arrow toggles play and stop (stop winds back to the start); the clear "
-                    "button empties everything, and the whole stack is downloadable as one zip.")
+                    "queue and the models stay loaded between them. The last song you picked plays right below in its "
+                    "own player bar; the clear button empties everything, and the whole stack is downloadable as one "
+                    "zip.")
         with gr.Row():
             with gr.Column(scale=1):
                 songs = gr.File(file_count="multiple", type="filepath", file_types=list(EXTENSIONS) + [".zip"],
                                 label="songs (open the folder they live in and select them all - the dialog shows "
                                         "the audio files and zips of every folder, nothing else)")
-                with gr.Row(equal_height=True):
-                    with gr.Column(scale=0, min_width=56):
-                        stop = gr.Button("\u25a0", elem_classes="dettato-square")   # grey square: play/stop toggle
-                    with gr.Column(scale=1):
-                        player = gr.Audio(label="preview (the last song you picked)", type="filepath",
-                                          interactive=False)
+                player = gr.Audio(label="preview (the last song you picked)", type="filepath", interactive=False)
                 device = gr.Dropdown(["auto", "cpu", "cuda", "mps"], value="auto", label="device")
                 profile = gr.Dropdown(sorted(PROFILES), value="normal", label="profile")
                 with gr.Row():
@@ -291,11 +284,6 @@ def build(root=""):
             return None, None, "", None, None, None
 
         songs.change(show_song, songs, player)
-        # the grey square toggles in the browser alone (no server trip): quiet song -> play it, playing song ->
-        # stop and wind back to its start
-        stop.click(None, None, None,
-                   js="() => { const a = document.querySelector('audio'); if (a) "
-                      "{ if (a.paused) a.play(); else { a.pause(); a.currentTime = 0; } } }")
 
         go.click(run, inputs=[songs, out_dir, device, profile, notes, min_conf, separation],
                  outputs=[status, midi, js, archive])   # exactly the order transcribe_batch returns them in
@@ -314,11 +302,11 @@ def serve(host="127.0.0.1", port=7860, share=False, root=""):
     import gradio as gr
 
     try:
-        demo.launch(server_name=host, server_port=port, share=share, theme=gr.themes.Soft(), css=SQUARE_CSS,
+        demo.launch(server_name=host, server_port=port, share=share, theme=gr.themes.Soft(),
                     allowed_paths=[base])        # without this gradio refuses files outside the working folder
     except TypeError:                             # older gradio wants the theme (or this keyword) elsewhere
         try:
-            demo.launch(server_name=host, server_port=port, share=share, allowed_paths=[base], css=SQUARE_CSS)
+            demo.launch(server_name=host, server_port=port, share=share, allowed_paths=[base])
         except TypeError:
             demo.launch(server_name=host, server_port=port, share=share)
     return demo
