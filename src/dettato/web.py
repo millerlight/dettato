@@ -233,6 +233,7 @@ def build(root=""):
     """The Gradio page: the same knobs as the window and the command line, side by side.
     `root` is the folder whose files the page may serve (default: the home of the machine serving the page)."""
     import gradio as gr               # imported here: the CLI and the tests need no Gradio
+    from .audio import EXTENSIONS     # the folder card shows and uploads its audio files, nothing else
 
     with gr.Blocks(title="dettato") as demo:
         gr.Markdown("## dettato\naudio in, MIDI + JSON out. Pick several songs (or a zip full of them), or pick a "
@@ -242,9 +243,10 @@ def build(root=""):
             with gr.Column(scale=1):
                 songs = gr.File(file_count="multiple", type="filepath",
                                 label="songs (pick as many as you like, or a zip full of them)")
-                folder = gr.File(file_count="directory", type="filepath",
+                folder = gr.File(file_count="directory", type="filepath", file_types=list(EXTENSIONS),
                                  label="or a whole folder from your computer (it works like the song card: the "
-                                        "browser hands its files to the page, the audio ones join the queue)")
+                                        "browser hands its audio files to the page - the mp3, wav, ... inside "
+                                        "show up on the card and join the queue)")
                 preview = gr.Dropdown(choices=[], label="play a song of the queue", filterable=True)
                 player = gr.Audio(label="preview", type="filepath", interactive=False)
                 device = gr.Dropdown(["auto", "cpu", "cuda", "mps"], value="auto", label="device")

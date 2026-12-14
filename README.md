@@ -163,7 +163,8 @@ dettato --web                  # or: dettato-web   ->  http://127.0.0.1:7860
 
 The same controls in the browser: pick one or many songs at once - or a `.zip` full of them - or pick a whole
 folder from your own computer with the folder card, which works exactly like the song card: the browser hands its
-files over to the page, so a folder on Windows and a server on Linux is no problem and no server path is typed
+files over to the page (only audio files show up on the card and are uploaded), so a folder on Windows and a server
+on Linux is no problem and no server path is typed
 anywhere. The audio files of the folder join the queue (subfolders arrive flattened; a repeat becomes
 `song(1).mid`, nothing is overwritten). Any song of that queue can be played on the page before transcribing.
 Pick the device, the
