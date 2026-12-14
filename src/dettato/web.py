@@ -17,7 +17,6 @@ import tempfile
 import time
 import zipfile
 from pathlib import Path
-from urllib.parse import quote
 
 from .tuning import PROFILES, resolve
 
@@ -25,58 +24,7 @@ MISSING = 'dettato: the web interface needs Gradio -  pip install "dettato[web]"
 
 DEFAULT = "profile default"          # what the dropdowns show for "leave it to the profile"
 
-# the page's own little player row: play, arrow, SQUARE STOP between the arrows, arrow, seek bar, time.
-# the inline onclick/on* handlers and the <style> survive every re-render of the html; <script> would not,
-# so the window.dettato_* helpers get defined once per page through demo.load(js=...).
-PLAYER_JS = """() => {
-  const song = () => document.getElementById("dettato-song");
-  const clock = (s) => { s = s || 0; return Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0"); };
-  window.dettato_tick = () => {
-    const a = song(); if (!a) return;
-    const bar = document.getElementById("dettato-bar");
-    if (bar) { bar.max = a.duration || 0; if (document.activeElement !== bar) bar.value = a.currentTime; }
-    const time = document.getElementById("dettato-time");
-    if (time) time.textContent = clock(a.currentTime) + " / " + clock(a.duration);
-  };
-  window.dettato_play = (btn) => {
-    const a = song(); if (!a) return;
-    if (a.paused) a.play(); else a.pause();
-    btn.textContent = a.paused ? "\u25B6" : "\u23F8";   // bars while it plays, triangle while it waits
-  };
-  window.dettato_stop = () => {
-    const a = song(); if (!a) return;
-    a.pause(); a.currentTime = 0;
-    const btn = document.getElementById("dettato-play"); if (btn) btn.textContent = "\u25B6";
-    window.dettato_tick();
-  };
-  window.dettato_skip = (seconds) => {
-    const a = song(); if (!a) return;
-    a.currentTime = Math.min(Math.max(0, a.currentTime + seconds), a.duration || 0);
-    window.dettato_tick();
-  };
-  window.dettato_seek = (value) => { const a = song(); if (a) a.currentTime = Number(value) || 0; };
-}"""
-
-EMPTY_PLAYER = ('<div class="dettato-note">pick a song and it plays right here - the square stop sits '
-                'between its arrows</div>')
-
-PLAYER_HTML = """<style>
-.dettato-player { display: flex; align-items: center; gap: 8px; }
-.dettato-player audio { display: none; }
-.dettato-player button { width: 34px; height: 34px; font-size: 15px; line-height: 1; border: none;
-  border-radius: 6px; background: #555; color: #fff; cursor: pointer; }
-.dettato-player button.dettato-stop { background: #b91c1c; }
-.dettato-note { opacity: 0.6; }
-</style>
-<div class="dettato-player">
-<audio id="dettato-song" src="@SONG@" preload="metadata" ontimeupdate="dettato_tick()" onloadedmetadata="dettato_tick()"></audio>
-<button id="dettato-play" onclick="dettato_play(this)" aria-label="play">&#9654;</button>
-<button onclick="dettato_skip(-5)" aria-label="five seconds back">&#9194;</button>
-<button class="dettato-stop" onclick="dettato_stop()" aria-label="stop and back to the start">&#9632;</button>
-<button onclick="dettato_skip(5)" aria-label="five seconds on">&#9195;</button>
-<input id="dettato-bar" type="range" min="0" max="0" step="0.1" value="0" oninput="dettato_seek(this.value)" style="flex:1">
-<span id="dettato-time">0:00 / 0:00</span>
-</div>"""
+SQUARE_CSS = ".dettato-square { min-width: 44px; max-width: 44px; height: 44px; padding: 0; font-size: 17px; }"
 
 _models: dict = {}                   # (device, thresholds) -> loaded Dettato, like the window's model_key
 
@@ -295,14 +243,19 @@ def build(root=""):
         gr.Markdown("## dettato\naudio in, MIDI + JSON out. Pick several songs - open the folder they live in and\n"
                     "select them all, the dialog shows the audio files (and zips) of every folder: they run as one "
                     "queue and the models stay loaded between them. The last song you picked plays right below - the "
-                    "square stop between its arrows jumps back to second zero; the clear button empties everything, "
-                    "and the whole stack is downloadable as one zip.")
+                    "grey square before its arrow toggles play and stop (stop winds back to the start); the clear "
+                    "button empties everything, and the whole stack is downloadable as one zip.")
         with gr.Row():
             with gr.Column(scale=1):
                 songs = gr.File(file_count="multiple", type="filepath", file_types=list(EXTENSIONS) + [".zip"],
                                 label="songs (open the folder they live in and select them all - the dialog shows "
                                         "the audio files and zips of every folder, nothing else)")
-                player = gr.HTML(EMPTY_PLAYER, label="preview (the last song you picked)")
+                with gr.Row(equal_height=True):
+                    with gr.Column(scale=0, min_width=56):
+                        stop = gr.Button("\u25a0", elem_classes="dettato-square")   # grey square: play/stop toggle
+                    with gr.Column(scale=1):
+                        player = gr.Audio(label="preview (the last song you picked)", type="filepath",
+                                          interactive=False)
                 device = gr.Dropdown(["auto", "cpu", "cuda", "mps"], value="auto", label="device")
                 profile = gr.Dropdown(sorted(PROFILES), value="normal", label="profile")
                 with gr.Row():
@@ -328,21 +281,21 @@ def build(root=""):
                                     progress=lambda done, total, name: progress(
                                         done / max(total, 1), desc=f"{name} ({done}/{total})"))
 
-        def show_player(picked):
-            """the song just picked, as the page plays it (play, arrow, square stop, arrow); the empty card
-            shows the note again"""
+        def show_song(picked):
+            """the song just picked goes straight into the player (the empty card empties it too)"""
             paths = _paths(picked)
-            path = preview_audio(paths[-1]) if paths else None
-            if not path:
-                return EMPTY_PLAYER
-            return PLAYER_HTML.replace("@SONG@", "/gradio_api/file=" + quote(path))
+            return preview_audio(paths[-1]) if paths else None
 
         def wipe():
             """the songs, the player, the status and the results back to empty - the knobs keep their settings"""
-            return None, "", "", None, None, None
+            return None, None, "", None, None, None
 
-        songs.change(show_player, songs, player)
-        demo.load(None, js=PLAYER_JS)         # the player's buttons need their window.dettato_* helpers
+        songs.change(show_song, songs, player)
+        # the grey square toggles in the browser alone (no server trip): quiet song -> play it, playing song ->
+        # stop and wind back to its start
+        stop.click(None, None, None,
+                   js="() => { const a = document.querySelector('audio'); if (a) "
+                      "{ if (a.paused) a.play(); else { a.pause(); a.currentTime = 0; } } }")
 
         go.click(run, inputs=[songs, out_dir, device, profile, notes, min_conf, separation],
                  outputs=[status, midi, js, archive])   # exactly the order transcribe_batch returns them in
@@ -361,11 +314,11 @@ def serve(host="127.0.0.1", port=7860, share=False, root=""):
     import gradio as gr
 
     try:
-        demo.launch(server_name=host, server_port=port, share=share, theme=gr.themes.Soft(),
+        demo.launch(server_name=host, server_port=port, share=share, theme=gr.themes.Soft(), css=SQUARE_CSS,
                     allowed_paths=[base])        # without this gradio refuses files outside the working folder
     except TypeError:                             # older gradio wants the theme (or this keyword) elsewhere
         try:
-            demo.launch(server_name=host, server_port=port, share=share, allowed_paths=[base])
+            demo.launch(server_name=host, server_port=port, share=share, allowed_paths=[base], css=SQUARE_CSS)
         except TypeError:
             demo.launch(server_name=host, server_port=port, share=share)
     return demo
