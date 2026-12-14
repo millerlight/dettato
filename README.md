@@ -151,6 +151,22 @@ Files land as `<name>.mid` + `<name>.json` side by side, and nothing is ever ove
 
 No GPU is fine: when no device is found the CPU is used and the status line says so (slower, same result).
 
+### Web interface
+
+```bash
+pip install "dettato[web]"     # Gradio is an optional extra too
+```
+
+```bash
+dettato --web                  # or: dettato-web   ->  http://127.0.0.1:7860
+```
+
+The same controls in the browser: upload a song (or use the microphone), pick the device, the profile and the
+three fine-tuning knobs, press `transcribe`, download the `.mid` and the `.json`. The models stay loaded on the
+server between songs, and the same naming applies: nothing is ever overwritten, a repeat becomes `song (1).mid`.
+`--host 0.0.0.0` serves the whole LAN, `--port` picks another port, `--share` publishes a public gradio.live link
+(off by default - the server listens on localhost only).
+
 ### Python
 
 ```python

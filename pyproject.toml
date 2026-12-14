@@ -53,6 +53,7 @@ classifiers = [
 [project.optional-dependencies]
 test = ["pytest>=7"]
 gui = ["PySide6>=6.6"]
+web = ["gradio>=5"]
 
 [project.urls]
 Homepage = "https://github.com/kobimusic/dettato"
@@ -63,6 +64,7 @@ Benchmark = "https://huggingface.co/datasets/kobimusic/dettato-benchmark"
 [project.scripts]
 dettato = "dettato.cli:main"
 dettato-gui = "dettato.gui:main"
+dettato-web = "dettato.web:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -32,6 +32,11 @@ def main(argv=None):
     ap.add_argument("inputs", nargs="*", help="audio files or folders (with none, the window opens)")
     ap.add_argument("-o", "--out", default="dettato_out", help="output folder (default: dettato_out)")
     ap.add_argument("--gui", action="store_true", help="open the window instead of transcribing")
+    ap.add_argument("--web", action="store_true",
+                    help="serve the browser interface (Gradio) instead of the window: http://127.0.0.1:7860")
+    ap.add_argument("--host", default="127.0.0.1", help="with --web: address to listen on (0.0.0.0 = whole LAN)")
+    ap.add_argument("--port", type=int, default=7860, help="with --web: port (default 7860)")
+    ap.add_argument("--share", action="store_true", help="with --web: also publish a public gradio.live link")
     ap.add_argument("--device", default=None, help="cuda, mps, cpu, cuda:1, ... (default: cuda if available, else mps, else cpu)")
     g = ap.add_argument_group("fine-tuning (thresholds only; the models themselves stay as shipped)")
     g.add_argument("--profile", choices=sorted(PROFILES), default="normal",
@@ -45,6 +50,11 @@ def main(argv=None):
     g.add_argument("--stem-separation", choices=("low", "normal", "high"), default=None,
                    help="override the profile: high keeps instruments apart, low merges them into fewer tracks")
     a = ap.parse_args(argv)
+    if a.web:
+        from .web import serve                              # imported here: neither CLI nor window need Gradio
+
+        serve(a.host, a.port, a.share)
+        return 0
     if a.gui or not a.inputs:
         from .gui import main as window                    # imported here: the command line needs no PySide6
 
