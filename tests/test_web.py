@@ -171,6 +171,18 @@ def test_the_play_list_offers_what_the_queue_would_take(tmp_path):
     assert web.preview_audio(str(tmp_path / "gone.wav")) is None               # gone since the list was made
 
 
+def test_a_new_song_lands_in_the_player_at_its_start(tmp_path):
+    """ein neu gewaehlter Song beginnt bei Sekunde 0 - der gemerkte Abspielkopf des Players geht zurueck"""
+    one, two = tmp_path / "one.mp3", tmp_path / "two.mp3"
+    one.write_bytes(b"x")
+    two.write_bytes(b"x")
+    update = web.player_update([str(one), str(two)])
+    assert update["__type__"] == "update" and update["value"] == str(two)
+    assert update["playback_position"] == 0
+    empty = web.player_update(None)
+    assert empty["value"] is None and empty["playback_position"] == 0
+
+
 def test_dash_web_routes_to_the_server(monkeypatch):
     seen = {}
 

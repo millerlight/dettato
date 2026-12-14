@@ -147,6 +147,18 @@ def preview_audio(path):
     return path if path and os.path.isfile(path) else None
 
 
+def player_update(picked):
+    """What the player holds after a new pick: the last song of the card, parked at second zero.
+
+    The player keeps its own play head (gradio's playback_position property) and seeks a freshly loaded song to
+    it, so this update hands that property back to 0 - every new song starts from its beginning. A plain dict in
+    the shape gr.update() builds, so this helper needs no Gradio (and the player's own bar stays untouched).
+    """
+    paths = _paths(picked)
+    return {"__type__": "update", "value": preview_audio(paths[-1]) if paths else None,
+            "playback_position": 0}
+
+
 def _root(root=""):
     """The folder whose files the page may serve (previews, downloads): --root, defaulting to the home of the
     machine serving the page - outside it the browser gets a 403."""
@@ -241,8 +253,8 @@ def build(root=""):
         gr.Markdown("## dettato\naudio in, MIDI + JSON out. Pick several songs - open the folder they live in and\n"
                     "select them all, the dialog shows the audio files (and zips) of every folder: they run as one "
                     "queue and the models stay loaded between them. The last song you picked plays right below in its "
-                    "own player bar; the clear button empties everything, and the whole stack is downloadable as one "
-                    "zip.")
+                    "own player bar, from its very start; the clear button empties everything, and the whole stack is "
+                    "downloadable as one zip.")
         with gr.Row():
             with gr.Column(scale=1):
                 songs = gr.File(file_count="multiple", type="filepath", file_types=list(EXTENSIONS) + [".zip"],
@@ -274,16 +286,11 @@ def build(root=""):
                                     progress=lambda done, total, name: progress(
                                         done / max(total, 1), desc=f"{name} ({done}/{total})"))
 
-        def show_song(picked):
-            """the song just picked goes straight into the player (the empty card empties it too)"""
-            paths = _paths(picked)
-            return preview_audio(paths[-1]) if paths else None
-
         def wipe():
             """the songs, the player, the status and the results back to empty - the knobs keep their settings"""
-            return None, None, "", None, None, None
+            return None, player_update(None), "", None, None, None
 
-        songs.change(show_song, songs, player)
+        songs.change(player_update, songs, player)   # the song just picked starts the player at second zero
 
         go.click(run, inputs=[songs, out_dir, device, profile, notes, min_conf, separation],
                  outputs=[status, midi, js, archive])   # exactly the order transcribe_batch returns them in
