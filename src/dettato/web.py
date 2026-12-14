@@ -32,7 +32,9 @@ def get_model(device: str | None, tuning: dict):
 
 
 def _defaulted(value):
-    return None if value in (None, "", DEFAULT) else value
+    """Placeholder for "leave it to the profile" -> None. A blank gradio Number arrives as 0,
+    and the window's convention is 0.0 = profile default, so 0 means the same here."""
+    return None if value in (None, "", DEFAULT) or value == 0 else value
 
 
 def transcribe_file(path, out_dir="dettato_out", device="auto", profile="normal",

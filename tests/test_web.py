@@ -70,6 +70,14 @@ def test_the_page_worker_names_its_failure(tmp_path):
 
 def test_the_dropdown_placeholder_means_profile_default():
     assert web._defaulted(web.DEFAULT) is None and web._defaulted("less") == "less"
+    assert web._defaulted(0) is None and web._defaulted(0.75) == 0.75    # gradio sends 0 for a blank number
+
+
+def test_a_blank_min_confidence_from_the_page_still_transcribes(tmp_path):
+    song = tmp_path / "song.wav"
+    song.write_bytes(b"RIFF")
+    status, midi, js = web.transcribe_file(str(song), str(tmp_path / "out"), min_confidence=0)
+    assert status.startswith("done on cpu") and midi and js
 
 
 def test_dash_web_routes_to_the_server(monkeypatch):
