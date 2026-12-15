@@ -168,6 +168,14 @@ def song_at(picked, index):
     return [paths[index]] if paths and isinstance(index, int) and 0 <= index < len(paths) else paths
 
 
+def play_picked(picked, sel):
+    """the row clicked in the list of loaded songs goes into the player, again from its very start
+
+    Gradio hands over a gr.SelectData whose .index is the row; a listener without one simply plays the last song.
+    """
+    return player_update(song_at(picked, getattr(sel, "index", None)))
+
+
 def _root(root=""):
     """The folder whose files the page may serve (previews, downloads): --root, defaulting to the home of the
     machine serving the page - outside it the browser gets a 403."""
@@ -301,10 +309,7 @@ def build(root=""):
 
         songs.change(player_update, songs, player)   # the song just picked starts the player at second zero
 
-        def play_picked(row, sel):
-            """the row clicked in the list of loaded songs goes into the player, again from its very start"""
-            return player_update(song_at(row, getattr(sel, "index", None)))
-
+        play_picked.__annotations__["sel"] = gr.SelectData   # the hint gradio reads: this file imports gradio only here
         songs.select(play_picked, songs, player)     # a click on a loaded song plays it (change alone never fires here)
 
         go.click(run, inputs=[songs, out_dir, device, profile, notes, min_conf, separation],

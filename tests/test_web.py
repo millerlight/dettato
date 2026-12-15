@@ -1,5 +1,9 @@
-"""The web worker and the --web route: plain python, no Gradio, no weights, no network."""
+"""The web worker and the --web route: plain python, no weights, no network.
+
+The one test that looks at the page itself may use Gradio.
+"""
 import os
+import types
 import zipfile
 
 import pytest
@@ -180,7 +184,18 @@ def test_a_row_of_the_loaded_list_is_the_song_that_plays(tmp_path):
     assert web.song_at(every, 1) == [str(two)]
     assert web.song_at(every, 99) == every              # no such row: the field as it stands
     assert web.song_at(None, 0) == []
-    assert web.player_update(web.song_at(every, 2))["value"] == str(three)
+    picked = web.play_picked(every, types.SimpleNamespace(index=1))
+    assert picked["value"] == str(two) and picked["playback_position"] == 0
+    assert web.play_picked(every, types.SimpleNamespace(index=99))["value"] == str(three)
+    assert web.play_picked(every, None)["value"] == str(three)   # no row data: the last song of the field
+
+
+def test_the_row_click_listener_carries_the_hint_gradio_reads():
+    """ohne das aufloesbare Typ-Hint schenkt Gradio den SelectData nicht ein - der Zeilenklick bliebe stumm"""
+    gr = pytest.importorskip("gradio")
+    from gradio.utils import get_type_hints
+    web.build()                                        # the file picks up gradio in there, and binds the hint
+    assert get_type_hints(web.play_picked)["sel"] is gr.SelectData
 
 
 def test_a_new_song_lands_in_the_player_at_its_start(tmp_path):
