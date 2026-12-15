@@ -22,6 +22,8 @@ from .tuning import PROFILES, resolve
 
 MISSING = 'dettato: the web interface needs Gradio -  pip install "dettato[web]"'
 
+PREVIEW = "preview (no song picked yet)"
+
 DEFAULT = "profile default"          # what the dropdowns show for "leave it to the profile"
 
 _models: dict = {}                   # (device, thresholds) -> loaded Dettato, like the window's model_key
@@ -147,16 +149,24 @@ def preview_audio(path):
     return path if path and os.path.isfile(path) else None
 
 
+def song_title(picked):
+    """the name the player shows for the song it holds: the file without its ending, the standing label when empty"""
+    paths = _paths(picked)
+    song = preview_audio(paths[-1]) if paths else None
+    return Path(song or "").stem or PREVIEW
+
+
 def player_update(picked):
     """What the player holds after a new pick: the last song of the card, parked at second zero.
 
     The player keeps its own play head (gradio's playback_position property) and seeks a freshly loaded song to
-    it, so this update hands that property back to 0 - every new song starts from its beginning. A plain dict in
-    the shape gr.update() builds, so this helper needs no Gradio (and the player's own bar stays untouched).
+    it, so this update hands that property back to 0 - every new song starts from its beginning. The label of the
+    player names the song it holds, so the picked title stands right at it. A plain dict in the shape gr.update()
+    builds, so this helper needs no Gradio (and the player's own bar stays untouched).
     """
     paths = _paths(picked)
     return {"__type__": "update", "value": preview_audio(paths[-1]) if paths else None,
-            "playback_position": 0}
+            "playback_position": 0, "label": song_title(paths)}
 
 
 def song_at(picked, index):
@@ -277,7 +287,7 @@ def build(root=""):
                 songs = gr.File(file_count="multiple", type="filepath", file_types=list(EXTENSIONS) + [".zip"],
                                 label="songs (open the folder they live in and select them all - the dialog shows "
                                         "the audio files and zips of every folder, nothing else)")
-                player = gr.Audio(label="preview (the last song you picked)", type="filepath", interactive=False)
+                player = gr.Audio(label=PREVIEW, type="filepath", interactive=False)
                 device = gr.Dropdown(["auto", "cpu", "cuda", "mps"], value="auto", label="device")
                 profile = gr.Dropdown(sorted(PROFILES), value="normal", label="profile")
                 with gr.Row():

@@ -186,6 +186,7 @@ def test_a_row_of_the_loaded_list_is_the_song_that_plays(tmp_path):
     assert web.song_at(None, 0) == []
     picked = web.play_picked(every, types.SimpleNamespace(index=1))
     assert picked["value"] == str(two) and picked["playback_position"] == 0
+    assert picked["label"] == "two"                      # the player names the song it holds
     assert web.play_picked(every, types.SimpleNamespace(index=99))["value"] == str(three)
     assert web.play_picked(every, None)["value"] == str(three)   # no row data: the last song of the field
 
@@ -208,6 +209,16 @@ def test_a_new_song_lands_in_the_player_at_its_start(tmp_path):
     assert update["playback_position"] == 0
     empty = web.player_update(None)
     assert empty["value"] is None and empty["playback_position"] == 0
+
+
+def test_the_player_names_the_song_it_holds(tmp_path):
+    """der Player zeigt den Titel des Liedes, das er gerade hat - der Dateiname ohne Endung"""
+    song = tmp_path / "Eine Runde Ton.mp3"
+    song.write_bytes(b"x")
+    assert web.song_title([str(song)]) == "Eine Runde Ton"
+    assert web.song_title([]) == web.PREVIEW              # nothing picked: the standing label
+    assert web.song_title([str(tmp_path / "gone.mp3")]) == web.PREVIEW
+    assert web.player_update([str(song)])["label"] == "Eine Runde Ton"
 
 
 def test_dash_web_routes_to_the_server(monkeypatch):
