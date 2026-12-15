@@ -166,7 +166,8 @@ folder picker: it shows only the audio files (and zips) of every folder it opens
 computer and select them all - what is inside is visible before anything is picked, unmatchable files stay hidden and
 never cause an error, and no server path is typed anywhere. (Songs in deeper subfolders are picked along by zipping
 the folder: the zip opens up to its songs and keeps its subfolders.) The last song you picked plays right away in
-the player below with its own play, pause and seek controls, always starting from second zero; a `clear` button
+the player below with its own play, pause and seek controls, always starting from second zero, and a click on a song
+in the list of loaded songs plays that one; a `clear` button
 empties the songs, the status and
 the results in one click.
 Pick the device, the

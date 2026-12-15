@@ -159,6 +159,15 @@ def player_update(picked):
             "playback_position": 0}
 
 
+def song_at(picked, index):
+    """The song of the row clicked in the list of loaded songs, as a queue-shaped list.
+
+    A row out of range (or no row at all) keeps the whole field, so the click simply plays the last song picked.
+    """
+    paths = _paths(picked)
+    return [paths[index]] if paths and isinstance(index, int) and 0 <= index < len(paths) else paths
+
+
 def _root(root=""):
     """The folder whose files the page may serve (previews, downloads): --root, defaulting to the home of the
     machine serving the page - outside it the browser gets a 403."""
@@ -253,8 +262,8 @@ def build(root=""):
         gr.Markdown("## dettato\naudio in, MIDI + JSON out. Pick several songs - open the folder they live in and\n"
                     "select them all, the dialog shows the audio files (and zips) of every folder: they run as one "
                     "queue and the models stay loaded between them. The last song you picked plays right below in its "
-                    "own player bar, from its very start; the clear button empties everything, and the whole stack is "
-                    "downloadable as one zip.")
+                    "own player bar, from its very start - clicking a song in the list plays that one; the clear "
+                    "button empties everything, and the whole stack is downloadable as one zip.")
         with gr.Row():
             with gr.Column(scale=1):
                 songs = gr.File(file_count="multiple", type="filepath", file_types=list(EXTENSIONS) + [".zip"],
@@ -291,6 +300,12 @@ def build(root=""):
             return None, player_update(None), "", None, None, None
 
         songs.change(player_update, songs, player)   # the song just picked starts the player at second zero
+
+        def play_picked(row, sel):
+            """the row clicked in the list of loaded songs goes into the player, again from its very start"""
+            return player_update(song_at(row, getattr(sel, "index", None)))
+
+        songs.select(play_picked, songs, player)     # a click on a loaded song plays it (change alone never fires here)
 
         go.click(run, inputs=[songs, out_dir, device, profile, notes, min_conf, separation],
                  outputs=[status, midi, js, archive])   # exactly the order transcribe_batch returns them in

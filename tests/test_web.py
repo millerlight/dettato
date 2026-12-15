@@ -171,6 +171,18 @@ def test_the_play_list_offers_what_the_queue_would_take(tmp_path):
     assert web.preview_audio(str(tmp_path / "gone.wav")) is None               # gone since the list was made
 
 
+def test_a_row_of_the_loaded_list_is_the_song_that_plays(tmp_path):
+    """ein Klick auf eine Zeile der geladenen Lieder spielt genau dieses Lied"""
+    one, two, three = (tmp_path / f"{name}.mp3" for name in ("one", "two", "three"))
+    for song in (one, two, three):
+        song.write_bytes(b"x")
+    every = [str(one), str(two), str(three)]
+    assert web.song_at(every, 1) == [str(two)]
+    assert web.song_at(every, 99) == every              # no such row: the field as it stands
+    assert web.song_at(None, 0) == []
+    assert web.player_update(web.song_at(every, 2))["value"] == str(three)
+
+
 def test_a_new_song_lands_in_the_player_at_its_start(tmp_path):
     """ein neu gewaehlter Song beginnt bei Sekunde 0 - der gemerkte Abspielkopf des Players geht zurueck"""
     one, two = tmp_path / "one.mp3", tmp_path / "two.mp3"
