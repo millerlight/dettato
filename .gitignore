@@ -2,6 +2,7 @@ __pycache__/
 *.egg-info/
 build/
 dist/
+docs/*.txt
 .pytest_cache/
 dettato_out/
 *.mid
