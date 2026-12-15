@@ -145,7 +145,8 @@ Add files or a folder - or drag songs and folders straight onto the list - pick 
 The window is dark, carries a little keyboard icon, and its status line names the device used and how long a batch took.
 It carries the controls above as widgets: the device (`auto` / `cpu` / `cuda` / `mps`), a profile and the three
 fine-tuning knobs. Save a knob combination under a name (`save`) and pick it back later (`preset`), delete it with
-`delete`. It logs what every run did - each song reports the `.mid` + `.json` pair it wrote, and `open` shows the output
+`delete`. During a batch a progress bar shows the songs done and the stage that runs now, and `cancel` stops even a
+long song mid-way - files already written stay. It logs what every run did - each song reports the `.mid` + `.json` pair it wrote, and `open` shows the output
 folder in your file manager. The models stay loaded, so a second batch downloads nothing and warms up nothing again.
 Files land as `<name>.mid` + `<name>.json` side by side, and nothing is ever overwritten - a repeat becomes `song (1).mid`.
 
