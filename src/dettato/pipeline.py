@@ -84,15 +84,18 @@ class Transcription:
 
 
 def extend_midi_length(path: str, seconds: float) -> None:
-    """Make every track run to the length of the source instead of ending at its last note.
+    """Give every track the length of the source: cut it at the end, close what still sounds there, pad it to it.
 
     A standard MIDI file has no length field: a DAW ends an imported MIDI item at the last event on its track, and
-    pretty_midi ends every track at its last note off, so the item is cut off there. The fix a DAW itself uses (and
-    what a manual align to the source ends up with) is one final event per track at the end of the song, so that is
-    what this writes at ``seconds`` (the length of the audio the notes came from): a zero length note with velocity 1
-    on every track that has notes (nothing to hear, but every player and DAW counts it as the end of the track), and
-    a marker named End on the conductor track, which tools that honour markers read as the end. The notes themselves
-    are left exactly as they are."""
+    pretty_midi ends every track at its last note off, so the item is cut off there; and the models sometimes let the
+    last few notes ring a moment past the audio. So this pass, run over every written file, works on the tick the
+    source ends at (``seconds`` at the declared tempo - the spot the End marker shows):
+    (1) every event that starts behind it falls away (a note starting after the source has no sound to keep),
+    (2) every note still sounding there gets its note off exactly on the boundary tick,
+    (3) every track with notes that now ends short of it is extended by one zero length note with velocity 1
+    (nothing to hear, but every player and DAW counts it as the end of the track) and the conductor track gets a
+    marker named End there instead. Analysis and the JSON summary keep the notes as they were found; only the
+    written MIDI is cut. Running this over a file a second time changes nothing."""
     import mido
 
     f = mido.MidiFile(path)
@@ -102,14 +105,35 @@ def extend_midi_length(path: str, seconds: float) -> None:
     end = int(round(seconds * f.ticks_per_beat * 1e6 / tempo))
     for ti, t in enumerate(f.tracks):
         t.pop()                                          # the end_of_track; out of the way so the last real event adds up
-        last = sum(m.time for m in t)                    # its absolute tick
-        if end > last:
-            on = next((m for m in reversed(t) if m.type == "note_on" and m.velocity), None)
+        kept, open_notes, pos = [], {}, 0
+        for m in t:
+            pos += m.time                                # its absolute tick
+            if m.type == "note_on" and m.velocity:       # a note starts
+                if pos <= end:                           # inside the item (or exactly on its last tick): keep
+                    open_notes[(m.channel, m.note)] = None
+                    kept.append((pos, m))
+            elif m.type in ("note_on", "note_off"):      # a note ends (a velocity 0 note_on counts as an off too)
+                key = (m.channel, m.note)
+                if pos <= end or key in open_notes:      # past the boundary it moves onto it, only if a note is open
+                    kept.append((min(pos, end), mido.Message(m.type, note=m.note, channel=m.channel, velocity=m.velocity)))
+                    open_notes.pop(key, None)
+            elif pos <= end:                             # tempo, meter, programs, pedal: only what lies inside the item
+                kept.append((pos, m))
+        tail = [(end, mido.Message("note_off", note=n, channel=c, velocity=0)) for c, n in open_notes]
+        last = max([p for p, _ in kept] + [p for p, _ in tail], default=0)
+        if end > last:                                   # the track is short of the boundary: put its end there
+            on = next((m for _, m in reversed(kept + tail) if m.type == "note_on" and m.velocity), None)
             if on is not None:                           # a track with notes gets the final note
-                t.append(mido.Message("note_on", note=on.note, channel=on.channel, velocity=1, time=end - last))
-                t.append(mido.Message("note_on", note=on.note, channel=on.channel, velocity=0, time=0))
+                tail.append((end, mido.Message("note_on", note=on.note, channel=on.channel, velocity=1)))
+                tail.append((end, mido.Message("note_on", note=on.note, channel=on.channel, velocity=0)))
             elif ti == 0:                                # the conductor track gets the marker instead
-                t.append(mido.MetaMessage("marker", text="End", time=end - last))
+                tail.append((end, mido.MetaMessage("marker", text="End")))
+        t.clear()
+        prev = 0
+        for p, m in kept + tail:
+            m.time = p - prev
+            t.append(m)
+            prev = p
         t.append(mido.MetaMessage("end_of_track", time=0))
     f.save(path)
 

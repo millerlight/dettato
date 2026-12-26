@@ -77,3 +77,29 @@ def test_extend_midi_length_a_second_time_changes_nothing(tmp_path):
     before = (tmp_path / "a.mid").read_bytes()
     pipeline.extend_midi_length(str(tmp_path / "a.mid"), 5.714285714285714)
     assert (tmp_path / "a.mid").read_bytes() == before
+
+
+def test_notes_past_the_end_are_cut_with_their_off_on_the_bar(tmp_path):
+    """The far-away bridge as written: 12.8 s = exactly 8 bars at 150 BPM 4/4 (bar end = tick 7040 at 220 tpb),
+    bass and guitar ended 6 ticks past it, the drums ended exactly on it - now every track is cut to the bar."""
+    low = np.array([[0.2, 0.4, 40, 90],          # inside the item, untouched
+                    [12.5, 12.81, 48, 80],       # sounds past the boundary -> its off lands on it
+                    [12.81, 12.9, 50, 70]])      # starts behind it -> falls away completely
+    high = np.array([[12.4, 12.85, 9, 100]])     # a drum hit past the boundary -> cut the very same way
+    t = pipeline.Transcription("far-away_150_4-4_bridge.mp3", 12.8,
+                               [pipeline.Track("Electric Bass", 33, low),
+                                pipeline.Track("Drums", 0, high, is_drum=True)], bpm=150.0, time_signature=(4, 4))
+    t.save_midi(str(tmp_path / "bridge.mid"))
+    f = mido.MidiFile(str(tmp_path / "bridge.mid"))
+    for track in f.tracks:
+        pos = sum(m.time for m in track)
+        assert pos <= 7040                                        # nothing anywhere reaches past the bar
+    assert sum(m.time for m in f.tracks[1]) == 7040               # both tracks end exactly on the bar
+    assert sum(m.time for m in f.tracks[2]) == 7040
+    offs = [sum(m.time for m in f.tracks[1][:i + 1]) for i, m in enumerate(f.tracks[1])
+            if m.type == "note_off" or (m.type == "note_on" and not m.velocity)]
+    assert offs[-1] == 7040                                       # the cut note got its off on the boundary tick
+    pm = pretty_midi.PrettyMIDI(str(tmp_path / "bridge.mid"))
+    assert [(n.pitch, round(n.end, 3)) for n in pm.instruments[0].notes] == [(40, 0.4), (48, 12.8)]
+    assert round(pm.instruments[1].notes[0].end, 3) == 12.8        # the drum note was shortened to the bar as well
+    assert pm.instruments[0].notes[0].start == 0.2                # and inside the item nothing moved

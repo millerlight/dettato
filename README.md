@@ -145,6 +145,11 @@ dettato song.mp3 -o out --bpm 168 --time-sig 6/8    # or say it with flags
 - The pair is written into the MIDI (tempo and time-signature metas), and shown in the JSON (`bpm`, `time_signature`,
   each with where it came from) and in the output line. A MIDI tempo map only says where the beats and bar lines fall -
   it moves no note - and neither flag touches the thresholds of the Fine-tuning section.
+- Every MIDI item is exactly as long as its source: the last beat of the audio is its last bar line. Tracks that end
+  short are extended there (an inaudible final event, and an `End` marker on the conductor track); notes that ring a
+  moment past it - the models sometimes let the last ones do that - are cut, with their note off placed exactly on
+  the boundary, and notes that would start behind it fall away. This applies to every track, drums included; the JSON
+  still counts the notes as transcribed.
 
 ### Window
 
