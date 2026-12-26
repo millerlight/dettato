@@ -18,6 +18,7 @@ import numpy as np
 import torch
 
 from . import audio as A
+from . import tempo as TEMPO
 from . import tuning as TUNE
 from .evidence.features import MAX_S_1PASS
 from .grouper import retune
@@ -52,12 +53,18 @@ class Transcription:
     seconds: float
     tracks: list[Track]
     info: dict = field(default_factory=dict)
+    bpm: float = TEMPO.DEFAULT_BPM                    # the tempo the MIDI declares (see tempo.py: the name, the flag, or this)
+    time_signature: tuple[int, int] = TEMPO.DEFAULT_SIG
 
     def to_midi(self):
-        """-> pretty_midi.PrettyMIDI (120 BPM, times in seconds)."""
+        """-> pretty_midi.PrettyMIDI (the declared tempo and meter, times in seconds).
+
+        The note times are the seconds they were transcribed at: declaring a tempo only says where that tempo's beats
+        fall, so the same notes fill the right number of bars in a DAW instead of the wrong one."""
         import pretty_midi
 
-        pm = pretty_midi.PrettyMIDI(initial_tempo=120.0)
+        pm = pretty_midi.PrettyMIDI(initial_tempo=self.bpm)
+        pm.time_signature_changes = [pretty_midi.TimeSignature(self.time_signature[0], self.time_signature[1], 0.0)]
         for t in self.tracks:
             ins = pretty_midi.Instrument(program=0 if t.is_drum else int(t.program), is_drum=t.is_drum, name=t.name)
             for on, off, pitch, vel in t.notes:
@@ -68,11 +75,43 @@ class Transcription:
     def save_midi(self, path: str):
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         self.to_midi().write(path)
+        extend_midi_length(path, self.seconds)
 
     def summary(self) -> dict:
         return {"source": self.source, "seconds": round(self.seconds, 2), **self.info,
                 "tracks": [{"name": t.name, "program": None if t.is_drum else int(t.program), "is_drum": t.is_drum,
                             "notes": int(len(t.notes))} for t in self.tracks]}
+
+
+def extend_midi_length(path: str, seconds: float) -> None:
+    """Make every track run to the length of the source instead of ending at its last note.
+
+    A standard MIDI file has no length field: a DAW ends an imported MIDI item at the last event on its track, and
+    pretty_midi ends every track at its last note off, so the item is cut off there. The fix a DAW itself uses (and
+    what a manual align to the source ends up with) is one final event per track at the end of the song, so that is
+    what this writes at ``seconds`` (the length of the audio the notes came from): a zero length note with velocity 1
+    on every track that has notes (nothing to hear, but every player and DAW counts it as the end of the track), and
+    a marker named End on the conductor track, which tools that honour markers read as the end. The notes themselves
+    are left exactly as they are."""
+    import mido
+
+    f = mido.MidiFile(path)
+    if not seconds or not f.tracks:                       # 0 is false: a zero length source stays as it is
+        return
+    tempo = next((m.tempo for m in f.tracks[0] if m.type == "set_tempo"), 500_000)   # the set_tempo this file declares
+    end = int(round(seconds * f.ticks_per_beat * 1e6 / tempo))
+    for ti, t in enumerate(f.tracks):
+        t.pop()                                          # the end_of_track; out of the way so the last real event adds up
+        last = sum(m.time for m in t)                    # its absolute tick
+        if end > last:
+            on = next((m for m in reversed(t) if m.type == "note_on" and m.velocity), None)
+            if on is not None:                           # a track with notes gets the final note
+                t.append(mido.Message("note_on", note=on.note, channel=on.channel, velocity=1, time=end - last))
+                t.append(mido.Message("note_on", note=on.note, channel=on.channel, velocity=0, time=0))
+            elif ti == 0:                                # the conductor track gets the marker instead
+                t.append(mido.MetaMessage("marker", text="End", time=end - last))
+        t.append(mido.MetaMessage("end_of_track", time=0))
+    f.save(path)
 
 
 class Dettato:
@@ -148,10 +187,14 @@ class Dettato:
         return rep, res, rinfo, groups, ginfo
 
     @torch.no_grad()
-    def transcribe(self, source, rate: int | None = None, stage=None) -> Transcription:
+    def transcribe(self, source, rate: int | None = None, stage=None, bpm: float | None = None,
+                   time_sig=None) -> Transcription:
         """source: a path to an audio file, or a mono float32 array with its sample ``rate``.
 
-        ``stage``: optional callback named per stage (see ``pitched``)."""
+        ``stage``: optional callback named per stage (see ``pitched``).
+        ``bpm`` / ``time_sig`` (e.g. ``(6, 8)``): the tempo and meter to write into the MIDI. Left out, they are read
+        out of the song's name when it says them (``song_168_4-4.wav``) and are the shipped 120 BPM 4/4 otherwise.
+        The notes do not move: only the beat grid a DAW draws over them does (see ``tempo.py``)."""
         from .drums import MIN_SOURCE_RATE
 
         if isinstance(source, (str, os.PathLike)):
@@ -160,12 +203,13 @@ class Dettato:
             if rate is None:
                 raise ValueError("pass the sample rate with an array")
             name, a = "<array>", A.Audio(np.asarray(source, np.float32), int(rate))
+        bpm, sig, tinfo = TEMPO.resolve(name, bpm, time_sig)   # before the models run: a wrong value costs nothing
         x = a.at(16000)
         _, _, rinfo, groups, ginfo = self.pitched(x, stage=stage)
         tracks = [Track(g["instrument"].replace("_", " "), int(g["program"]), np.asarray(g["notes"], np.float64)) for g in groups]
         info = {"notes": {"transcribed": rinfo["transcribed"], "dropped": rinfo["dropped"], "inserted": rinfo["inserted"],
                           "grouped": int(sum(len(t.notes) for t in tracks))},
-                "tuning_cents": ginfo.get("tuning_cents"), "thresholds": self.thresholds()}
+                "tuning_cents": ginfo.get("tuning_cents"), **tinfo, "thresholds": self.thresholds()}
         if a.rate >= MIN_SOURCE_RATE:
             if stage:
                 stage("drums")
@@ -177,7 +221,7 @@ class Dettato:
             info["drums"] = {"hits": len(hits), **getattr(self.drums, "last_info", {})}
         else:
             info["drums"] = f"skipped: source recorded at {a.rate} Hz (the drum model needs >= {MIN_SOURCE_RATE} Hz)"
-        return Transcription(name, a.seconds, tracks, info)
+        return Transcription(name, a.seconds, tracks, info, bpm, sig)
 
 
 _DEFAULT: dict = {}
@@ -218,9 +262,12 @@ def write(result: Transcription, out_dir, name: str | None = None) -> tuple[Path
     return midi, js
 
 
-def transcribe(source, rate: int | None = None, device: str | None = None) -> Transcription:
-    """One-call API: loads the models once per device and transcribes ``source`` (path or array + rate)."""
+def transcribe(source, rate: int | None = None, device: str | None = None, bpm: float | None = None,
+               time_sig=None) -> Transcription:
+    """One-call API: loads the models once per device and transcribes ``source`` (path or array + rate).
+
+    ``bpm`` / ``time_sig``: see ``Dettato.transcribe``."""
     device = device or default_device()
     if device not in _DEFAULT:
         _DEFAULT[device] = Dettato.from_pretrained(device)
-    return _DEFAULT[device].transcribe(source, rate)
+    return _DEFAULT[device].transcribe(source, rate, bpm=bpm, time_sig=time_sig)
