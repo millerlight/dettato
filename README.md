@@ -98,7 +98,7 @@ dettato song.mp3 other.wav folder/ -o out/
 
 - Takes any number of files and folders. Folders are searched recursively, and the folder structure is kept under `out/`.
 - Writes `out/<name>.mid` and `out/<name>.json` (the tracks, note counts, the tuning estimate, which drum model ran,
-  the thresholds the run used).
+  the thresholds the run used, the tempo and meter the MIDI carries).
 - Uses the GPU when there is one: CUDA, else Apple silicon's MPS (`--device cpu` to force the CPU).
 
 ### Fine-tuning
@@ -129,6 +129,22 @@ from dettato import tuning as T
 model = Dettato.from_pretrained("cuda", T.resolve(profile="clean", min_confidence=0.3))
 model.transcribe("song.mp3").save_midi("song.mid")
 ```
+
+### Tempo and meter
+
+The written MIDI declares a tempo and a meter, which is what a DAW uses to line the notes up against bar lines.
+The shipped default is 120 BPM in 4/4.
+
+```bash
+dettato take_168_4-4.mp3 -o out/                    # 168 BPM in 4/4, read from the file name
+dettato song.mp3 -o out --bpm 168 --time-sig 6/8    # or say it with flags
+```
+
+- When the file name says an unambiguous tempo and meter (`take_168_4-4.mp3`, `song_130bpm.wav`), those are used.
+  `--bpm` (20 to 300) and `--time-sig N/D` beat what the name says, and the name beats the default.
+- The pair is written into the MIDI (tempo and time-signature metas), and shown in the JSON (`bpm`, `time_signature`,
+  each with where it came from) and in the output line. A MIDI tempo map only says where the beats and bar lines fall -
+  it moves no note - and neither flag touches the thresholds of the Fine-tuning section.
 
 ### Window
 
