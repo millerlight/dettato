@@ -10,6 +10,7 @@ import sys
 import time
 
 from .audio import EXTENSIONS, AudioError
+from .tempo import BPM_CEIL, BPM_FLOOR, parse_time_sig
 from .tuning import PROFILES, resolve
 
 
@@ -40,6 +41,10 @@ def main(argv=None):
     ap.add_argument("--root", default="", help="with --web: the only folder whose files the page serves "
                                                "(previews, downloads; default: the home of this machine)")
     ap.add_argument("--device", default=None, help="cuda, mps, cpu, cuda:1, ... (default: cuda if available, else mps, else cpu)")
+    ap.add_argument("--bpm", type=float, default=None, metavar="Zahl",
+                    help="the tempo the MIDI declares (default: what the file name says, e.g. song_168_4-4.wav, else 120)")
+    ap.add_argument("--time-sig", default=None, metavar="N/D",
+                    help="the meter the MIDI declares, like 4/4 or 6/8 (default: what the file name says, else 4/4)")
     g = ap.add_argument_group("fine-tuning (thresholds only; the models themselves stay as shipped)")
     g.add_argument("--profile", choices=sorted(PROFILES), default="normal",
                    help="clean: fewer, safer notes - catch: keep as much as possible - noisy: live or noisy recordings "
@@ -67,6 +72,11 @@ def main(argv=None):
     songs = gather(a.inputs)
     if not songs:
         sys.exit("no audio files found")
+    sig = parse_time_sig(a.time_sig)                    # before the models load: a mistyped tempo or meter costs nothing
+    if a.time_sig and sig is None:
+        sys.exit(f"dettato: not a time signature: {a.time_sig} (write it like 4/4 or 6/8)")
+    if a.bpm is not None and not BPM_FLOOR <= a.bpm <= BPM_CEIL:
+        sys.exit(f"dettato: not a tempo: {a.bpm} (a number between {BPM_FLOOR:g} and {BPM_CEIL:g})")
     from .pipeline import Dettato, write
 
     tuning = resolve(profile=a.profile, notes=a.notes, min_confidence=a.min_confidence, separation=a.stem_separation)
@@ -80,7 +90,7 @@ def main(argv=None):
     for name, path in songs:
         t0 = time.time()
         try:
-            res = model.transcribe(path)
+            res = model.transcribe(path, bpm=a.bpm, time_sig=sig)
         except AudioError as e:                         # its message starts with the path and says why
             failed += 1
             print(f"FAILED {e}", flush=True)
@@ -91,7 +101,8 @@ def main(argv=None):
             continue
         base = write(res, a.out, name)
         tracks = ", ".join(f"{t.name} ({len(t.notes)})" for t in res.tracks)
-        print(f"{name}: {res.seconds:.0f} s in {time.time() - t0:.0f} s -> {base[0]}: {tracks}", flush=True)
+        print(f"{name}: {res.seconds:.0f} s at {res.info['bpm']:g} {res.info['time_signature']} "
+              f"in {time.time() - t0:.0f} s -> {base[0]}: {tracks}", flush=True)
     sys.exit(1 if failed else 0)
 
 

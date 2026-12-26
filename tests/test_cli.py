@@ -34,7 +34,7 @@ def test_a_file_that_cannot_be_read_is_reported_with_the_reason(tmp_path, monkey
     class Model:                                        # stands in for the four models: only reads the file
         device = "cpu"
 
-        def transcribe(self, path):
+        def transcribe(self, path, bpm=None, time_sig=None):
             return audio.load(path)
 
     monkeypatch.setattr(pipeline.Dettato, "from_pretrained", classmethod(lambda cls, device=None, tuning=None: Model()))
@@ -57,7 +57,7 @@ def test_the_fine_tuning_flags_are_passed_on_as_thresholds(tmp_path, monkeypatch
         def thresholds(self):
             return {"on_th": 0.35, "v2_th": 0.4, "keep_th": 0.5, "insert_th": 0.6, "tau": 0.06, "tau2": 0.24}
 
-        def transcribe(self, path):
+        def transcribe(self, path, bpm=None, time_sig=None):
             raise RuntimeError("not reached")
 
     def load(cls, device=None, tuning=None):
@@ -73,3 +73,36 @@ def test_the_fine_tuning_flags_are_passed_on_as_thresholds(tmp_path, monkeypatch
     assert e.value.code == 1
     assert seen["tuning"] == {"keep_th": 0.5, "v2_th": 0.4, "on_th": 0.35, "separation": 0.6}
     assert "thresholds: on_th=0.35 v2_th=0.4 keep_th=0.5 tau=0.06 tau2=0.24" in capsys.readouterr().out
+
+
+def test_a_wrong_tempo_or_meter_stops_the_run_before_the_models_load(tmp_path, monkeypatch):
+    monkeypatch.setattr(pipeline.Dettato, "from_pretrained", classmethod(lambda cls, device=None, tuning=None: pytest.fail("the models were loaded")))
+    there = tmp_path / "there.wav"
+    there.write_bytes(b"")
+    for flag, value, says in (("--time-sig", "4/3", "not a time signature"), ("--bpm", "900", "not a tempo")):
+        with pytest.raises(SystemExit) as e:
+            cli.main([str(there), "-o", str(tmp_path / "out"), flag, value])
+        assert says in str(e.value.code) and value in str(e.value.code)
+
+
+def test_the_tempo_flags_arrive_at_the_model(tmp_path, monkeypatch, capsys):
+    seen = {}
+
+    class Model:                                        # stands in for the four models
+        device = "cpu"
+
+        def transcribe(self, path, bpm=None, time_sig=None):
+            seen["bpm"], seen["time_sig"] = bpm, time_sig
+            sig = time_sig or (4, 4)
+            return pipeline.Transcription("song.wav", 5.714285714, [],
+                                          info={"bpm": bpm or 120.0, "time_signature": f"{sig[0]}/{sig[1]}"},
+                                          bpm=bpm or 120.0, time_signature=sig)
+
+    monkeypatch.setattr(pipeline.Dettato, "from_pretrained", classmethod(lambda cls, device=None, tuning=None: Model()))
+    song = tmp_path / "a.wav"
+    song.write_bytes(b"")
+    with pytest.raises(SystemExit) as e:
+        cli.main([str(song), "-o", str(tmp_path / "out"), "--bpm", "168", "--time-sig", "6/8"])
+    assert e.value.code == 0
+    assert seen == {"bpm": 168.0, "time_sig": (6, 8)}
+    assert "6 s at 168 6/8 in" in capsys.readouterr().out
