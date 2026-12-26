@@ -1,3 +1,6 @@
+import mido
+import pretty_midi
+import numpy as np
 import torch
 
 from dettato import pipeline
@@ -33,3 +36,44 @@ def test_write_numbers_inside_a_kept_subfolder(tmp_path):
     for want in ("two.mid", "two(1).mid", "two(2).mid"):
         midi, _ = pipeline.write(_FakeResult("two.wav"), tmp_path, name="band/live/two")
         assert midi == tmp_path / "band" / "live" / want
+
+
+_NOTES = np.array([[0.0, 0.2, 60, 90], [1.0, 1.2, 64, 80], [5.5, 5.7, 40, 100]])   # onset, offset, pitch, velocity
+
+
+def _four_bars_at_168(tmp_path):
+    """The chorus of _beispiel/: 5.714 s of notes, declared as 168 BPM 4/4 (see _beispiel/STATUS.md)."""
+    t = pipeline.Transcription("beneath-the-line_168_4-4_chorus.mp3", 5.714285714285714,
+                               [pipeline.Track("Guitar", 25, _NOTES)], bpm=168.0, time_signature=(4, 4))
+    t.save_midi(str(tmp_path / "a.mid"))
+    return mido.MidiFile(str(tmp_path / "a.mid"))
+
+
+def test_a_declared_tempo_shows_the_notes_in_the_right_number_of_bars(tmp_path):
+    f = _four_bars_at_168(tmp_path)
+    metas = [m for m in f.tracks[0] if m.type in ("set_tempo", "time_signature")]
+    assert next(m.tempo for m in metas if m.type == "set_tempo") == 357142     # 1e6 * 60 / 168, as mido reads it
+    sig = next(m for m in metas if m.type == "time_signature")                 # mido decodes the byte itself: 4/4, not 4/2
+    assert (sig.numerator, sig.denominator) == (4, 4)
+    assert abs(f.length - 5.7143) < 1e-3                                       # 4 bars of 168 BPM, not 3 of 120
+
+
+def test_the_ghost_note_ends_the_track_at_the_source_without_adding_a_note(tmp_path):
+    f = _four_bars_at_168(tmp_path)
+    assert sum(m.time for m in f.tracks[1]) == 3520                            # 4 bars * 4 beats * 220 tpb
+    pm = pretty_midi.PrettyMIDI(str(tmp_path / "a.mid"))
+    assert len(pm.instruments[0].notes) == len(_NOTES)                         # the zero length note is not one
+
+
+def test_a_declared_meter_arrives_as_written(tmp_path):
+    t = pipeline.Transcription("x.wav", 3.0, [pipeline.Track("Drums", 0, _NOTES, True)], bpm=100.0, time_signature=(6, 8))
+    t.save_midi(str(tmp_path / "b.mid"))
+    sig = [m for m in mido.MidiFile(str(tmp_path / "b.mid")).tracks[0] if m.type == "time_signature"][0]
+    assert (sig.numerator, sig.denominator) == (6, 8)
+
+
+def test_extend_midi_length_a_second_time_changes_nothing(tmp_path):
+    _four_bars_at_168(tmp_path)
+    before = (tmp_path / "a.mid").read_bytes()
+    pipeline.extend_midi_length(str(tmp_path / "a.mid"), 5.714285714285714)
+    assert (tmp_path / "a.mid").read_bytes() == before
