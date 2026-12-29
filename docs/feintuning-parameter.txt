@@ -68,8 +68,18 @@ merge        = True   Spuren mit gleichem Namen werden zu einer Spur.
 -------------------------------------------
 drum_kit / orchestral_drum / timpani = 0.5   Hit-Wahrscheinlichkeit >= Schwelle -> Drum-Ereignis.
                        hoch -> weniger, sicherere Hits; niedrig -> dichteres Drum-Muster.
+min_gap_frames = 3     Mindestabstand zweier Hits auf derselben Trommel, in Frames (Drum-Modell: 1 Frame = 20 ms)
+                       -> 3 Frames = 60 ms. Naehere Anschlaege: nur der staerkste bleibt, der Wirbel "quantisiert".
+                       niedrig -> schnelle Daenschlaege und Trommelwirbel bleiben erhalten (mehr Geister-Hits),
+                                  1 Frame = 20 ms ist die Rastergrenze des Modells, darunter geht nichts.
+                       hoch    -> verschluckt noch mehr schnelle Wiederholungen.
 router       = 0.50   entscheidet Drum-Kit- vs. Orchester-Percussion-Modell.
 min_source_rate = 40000  Unter 40 kHz Quellrate werden Drums übersprungen (nicht tuningbar).
+
+Der Feinregler "drum detail" (CLI --drum-detail, Fenster-Combo "drum detail") bedient genau diese Werte:
+  normal = shipped (60 ms Abstand, Schwelle 0.5) - dense = 40 ms und 0.45 - max = 20 ms und 0.4.
+  Achtung: jeder Hit schreibt eine 100 ms lange Note; bei "max" ueberlappen dieselben Trommeln im MIDI,
+  die Erkennung ist dann vollstaendig, das DAW-Playback kann duenner klingen.
 
 EMPFEHLUNG FÜR CLI-PATCH (Reihenfolge nach Hebelwirkung)
 --------------------------------------------------------

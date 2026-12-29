@@ -25,20 +25,29 @@ NOTES = {"less": 0.5, "normal": 0.4, "more": 0.3}
 # (shipped values: tau 0.1, tau2 0.4; smaller = finer tracks, larger = more merging)
 SEPARATION = {"low": 1.5, "normal": 1.0, "high": 0.6}
 
+# fine knob: "how many single strokes may a drum track keep?" -> the drum stage, which runs outside the repairer.
+# shipped: two hits on one drum must be >= 3 frames apart at 50 fps (= 60 ms), hit probability >= 0.5.
+# each step down lets closer, softer strokes through - fast passages and snare rolls survive, at more ghost hits
+DRUM_DETAIL = {"normal": {},
+               "dense": {"min_gap_frames": 2, "drum_kit": 0.45, "orchestral_drum": 0.45, "timpani": 0.45},
+               "max": {"min_gap_frames": 1, "drum_kit": 0.4, "orchestral_drum": 0.4, "timpani": 0.4}}
+
 # every internal name a user may override, by stage (see docs/feintuning-parameter.txt)
 TRANSCRIBER = ("on_th", "off_th", "fr_th", "fr_low_frames", "on_nms", "v2_th")
 EVIDENCE = ("keep_th", "insert_th")
 GROUPER = ("tau", "tau2", "lam", "min_notes", "refine", "alpha", "merge", "absorb", "absorb_frac")
+DRUMS = ("drum_kit", "orchestral_drum", "timpani", "router", "min_gap_frames")
 SEPARATION_KEY = "separation"                                    # the multiplier for tau and tau2 together
-TH = TRANSCRIBER + EVIDENCE + GROUPER + (SEPARATION_KEY,)
+TH = TRANSCRIBER + EVIDENCE + GROUPER + DRUMS + (SEPARATION_KEY,)
 
 
 def resolve(profile: str | None = None, notes: str | None = None, min_confidence: float | None = None,
-            separation: str | None = None, **extra) -> dict:
+            separation: str | None = None, drum_detail: str | None = None, **extra) -> dict:
     """The named knobs -> an override dict of internal thresholds. A fine knob wins over the profile that comes before it.
 
     ``min_confidence`` sets the transcriber's ``on_th``; the repairer's velocity anchor follows it automatically
     (pipeline.py), so the MIDI velocities stay on the same scale.
+    ``drum_detail`` loosens the drum stage for fast passages and rolls (DRUM_DETAIL); the pitched stages are untouched.
     ``extra`` allows the remaining internal names (programmatic use; the CLI does not expose them)."""
     ov = dict(PROFILES[profile]) if profile and profile != "normal" else {}
     if notes is not None:
@@ -49,6 +58,8 @@ def resolve(profile: str | None = None, notes: str | None = None, min_confidence
         ov["on_th"] = float(min_confidence)
     if separation is not None:
         ov[SEPARATION_KEY] = SEPARATION[separation]
+    if drum_detail is not None:
+        ov.update(DRUM_DETAIL[drum_detail])
     for k, v in extra.items():
         if v is None:
             continue

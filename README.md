@@ -103,13 +103,14 @@ dettato song.mp3 other.wav folder/ -o out/
 
 ### Fine-tuning
 
-Four flags retune the thresholds the stages decode with. The models and their weights are untouched, so nothing has to be
+Five flags retune the thresholds the stages decode with. The models and their weights are untouched, so nothing has to be
 re-downloaded and results stay comparable.
 
 ```bash
 dettato song.mp3 -o out --profile clean                      # fewer notes, only the sure ones
 dettato live.mp3 -o out --profile noisy --stem-separation high
 dettato song.mp3 -o out --notes less --min-confidence 0.3
+dettato song.mp3 -o out --drum-detail dense                  # fast drum passages and rolls keep their strokes
 ```
 
 | flag | choices | what it does |
@@ -118,6 +119,7 @@ dettato song.mp3 -o out --notes less --min-confidence 0.3
 | `--notes` | `less`, `normal`, `more` | how many notes to gather; overrides the profile |
 | `--min-confidence` | `0..1` | how sure the transcriber must be about an onset for it to count (default 0.25). The MIDI velocities follow this anchor, so a stricter value does not make everything louder |
 | `--stem-separation` | `low`, `normal`, `high` | `high` keeps instruments apart, `low` merges them into fewer tracks; overrides the profile |
+| `--drum-detail` | `normal`, `dense`, `max` | how many single strokes a drum track may keep: shipped, two hits on one drum are at least 60 ms apart - `dense` takes them from 40 ms, `max` from 20 ms (fast passages, snare rolls). Each step also lowers the hit threshold a little, so more ghost hits appear |
 
 The thresholds each flag sets, and every other threshold, are listed in `docs/feintuning-parameter.txt`; the tables mapping the
 flags to them are in `dettato/tuning.py`. In Python they are one dict:
@@ -126,7 +128,7 @@ flags to them are in `dettato/tuning.py`. In Python they are one dict:
 from dettato import Dettato
 from dettato import tuning as T
 
-model = Dettato.from_pretrained("cuda", T.resolve(profile="clean", min_confidence=0.3))
+model = Dettato.from_pretrained("cuda", T.resolve(profile="clean", min_confidence=0.3, drum_detail="dense"))
 model.transcribe("song.mp3").save_midi("song.mid")
 ```
 
@@ -164,7 +166,7 @@ dettato-gui                    # the same
 
 Add files or a folder - or drag songs and folders straight onto the list - pick the output directory, press `transcribe`.
 The window is dark, carries a little keyboard icon, and its status line names the device used and how long a batch took.
-It carries the controls above as widgets: the device (`auto` / `cpu` / `cuda` / `mps`), a profile and the three
+It carries the controls above as widgets: the device (`auto` / `cpu` / `cuda` / `mps`), a profile and the four
 fine-tuning knobs. Save a knob combination under a name (`save`) and pick it back later (`preset`), delete it with
 `delete`. During a batch a progress bar shows the songs done and the stage that runs now, and `cancel` stops even a
 long song mid-way - files already written stay. It logs what every run did - each song reports the `.mid` + `.json` pair it wrote, and `open` shows the output

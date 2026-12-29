@@ -59,6 +59,8 @@ class DrumTranscriber:
         self.device = torch.device(device)
         th = config["thresholds"]
         self.th_kit, self.th_drum, self.th_timpani, self.th_router = th["drum_kit"], th["orchestral_drum"], th["timpani"], th["router"]
+        # minimum distance of two hits on one drum, in frames at 50 fps: 3 -> 60 ms. tuning.py's drum_detail loosens it.
+        self.gap = max(1, int(config.get("min_gap_frames", 3)))
         self.kit = DrumNet(config["drum_kit"])
         self.kit.load_state_dict(_split(state, "drum_kit."))
         self.kit.to(self.device).eval()
@@ -70,9 +72,22 @@ class DrumTranscriber:
         self.last_info: dict = {}
 
     @classmethod
-    def from_pretrained(cls, device: str | torch.device = "cpu") -> "DrumTranscriber":
-        """The released weights (``kobimusic/dettato-drums``)."""
-        return cls(hub.load_config("drums"), hub.load_state("drums"), device)
+    def from_pretrained(cls, device: str | torch.device = "cpu", tuning: dict | None = None) -> "DrumTranscriber":
+        """The released weights (``kobimusic/dettato-drums``). ``tuning`` (see tuning.py) picks out this stage's
+        names (``tuning.DRUMS``) and rewrites them in memory, like the other stages do with theirs."""
+        t = cls(hub.load_config("drums"), hub.load_state("drums"), device)
+        for k, v in (tuning or {}).items():
+            if k == "drum_kit":
+                t.th_kit = float(v)
+            elif k == "orchestral_drum":
+                t.th_drum = float(v)
+            elif k == "timpani":
+                t.th_timpani = float(v)
+            elif k == "router":
+                t.th_router = float(v)
+            elif k == "min_gap_frames":
+                t.gap = max(1, int(v))
+        return t
 
     def n_params(self) -> int:
         return sum(p.numel() for m in [self.kit, *self.experts] for p in m.parameters())
@@ -106,17 +121,18 @@ class DrumTranscriber:
     def decode(self, P: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray, str]:
         """-> (onset seconds, key, velocity 0-1, which model: "drum-kit" / "orchestral")"""
         if P["router"] < self.th_router:
-            fr, ln = peaks(P["kit"], self.th_kit)
+            fr, ln = peaks(P["kit"], self.th_kit, self.gap)
             return fr / FPS, np.array([KEYS[lane] for lane in ln], np.int64), P["kit_vel"][fr, ln], "drum-kit"
-        fd, ld = peaks(P["drum"], self.th_drum)
+        fd, ld = peaks(P["drum"], self.th_drum, self.gap)
         on, ks, vs = list(fd / FPS), [KEYS[lane] for lane in ld], list(P["vel"][fd, ld])
         seen: dict[int, list] = {}
         for o, k in zip(on, ks):
             seen.setdefault(k, []).append(o)
-        ft, lt = peaks(P["timpani"], self.th_timpani)
+        ft, lt = peaks(P["timpani"], self.th_timpani, self.gap)
+        dedup = (self.gap - 1) / FPS                     # a timpani hit the drum model already sang: the gap's own distance
         for f, lane in zip(ft, lt):
             o, k = f / FPS, TIMPANI_KEYS[int(lane)]
-            if any(abs(o - q) <= 0.04 for q in seen.get(k, [])):
+            if any(abs(o - q) <= dedup for q in seen.get(k, [])):
                 continue
             on.append(o)
             ks.append(k)

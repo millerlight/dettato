@@ -25,7 +25,7 @@ from .audio import EXTENSIONS
 from .hub import all_cached, bundled_dir
 from .cli import gather
 from .pipeline import Dettato, default_device, warm, write
-from .tuning import NOTES, PROFILES, SEPARATION, resolve
+from .tuning import DRUM_DETAIL, NOTES, PROFILES, SEPARATION, resolve
 
 PROFILE_DEFAULT = "profile default"
 
@@ -226,12 +226,18 @@ class Window(QMainWindow):
         self.confidence.setToolTip("how sure the transcriber must be about an onset; the velocities follow this anchor")
         self.separation = QComboBox()
         self.separation.addItems([PROFILE_DEFAULT] + list(SEPARATION))
+        self.drums = QComboBox()
+        self.drums.addItems(list(DRUM_DETAIL))                 # normal is first: the shipped behaviour
+        self.drums.setCurrentText("normal")
+        self.drums.setToolTip("how many single strokes a drum track may keep: normal ships hits at least 60 ms apart;\n"
+                              "dense takes them from 40 ms, max from 20 ms (fast passages, snare rolls) - each step\n"
+                              "lowers the hit threshold a bit too, so more ghost hits appear")
 
-        self.preset = QComboBox()                             # saved settings: one name for the four knobs above
-        self.preset.setToolTip("a saved preset fills the four knobs below; it never changes the files list")
+        self.preset = QComboBox()                             # saved settings: one name for the knobs above
+        self.preset.setToolTip("a saved preset fills the tuning knobs below; it never changes the files list")
         self.preset.currentTextChanged.connect(self.apply_preset)
         save_preset, del_preset = QPushButton("save"), QPushButton("delete")
-        save_preset.setToolTip("save the four knobs under a name, so the same settings come back with one pick")
+        save_preset.setToolTip("save the tuning knobs under a name, so the same settings come back with one pick")
         del_preset.setToolTip("forget the preset that is picked")
         save_preset.clicked.connect(self._save_preset_dialog)
         del_preset.clicked.connect(self._delete_preset_clicked)
@@ -256,11 +262,12 @@ class Window(QMainWindow):
 
         settings = QGridLayout()
         for row, (label, widget) in enumerate((("device", self.device), ("profile", self.profile), ("notes", self.notes),
-                                               ("min confidence", self.confidence), ("stem separation", self.separation))):
+                                               ("min confidence", self.confidence), ("stem separation", self.separation),
+                                               ("drum detail", self.drums))):
             settings.addWidget(QLabel(label), row, 0)
             settings.addWidget(widget, row, 1)
-        settings.addWidget(QLabel("preset"), 5, 0)           # row 5: the five knobs above used rows 0..4
-        settings.addLayout(_row(self.preset, save_preset, del_preset), 5, 1)
+        settings.addWidget(QLabel("preset"), 6, 0)           # row 6: the six knobs above used rows 0..5
+        settings.addLayout(_row(self.preset, save_preset, del_preset), 6, 1)
         left = QVBoxLayout()
         left.addWidget(QLabel("songs"))
         left.addWidget(self.files, 1)
@@ -288,7 +295,8 @@ class Window(QMainWindow):
         return resolve(profile=self.profile.currentText(),
                        notes=None if self.notes.currentText() == PROFILE_DEFAULT else self.notes.currentText(),
                        min_confidence=None if self.confidence.value() <= 0 else self.confidence.value(),
-                       separation=None if self.separation.currentText() == PROFILE_DEFAULT else self.separation.currentText())
+                       separation=None if self.separation.currentText() == PROFILE_DEFAULT else self.separation.currentText(),
+                       drum_detail=None if self.drums.currentText() == "normal" else self.drums.currentText())
 
     def chosen_out(self) -> Path:
         return Path(self.out_edit.text().strip() or Path.cwd() / "dettato_out")
@@ -351,11 +359,12 @@ class Window(QMainWindow):
         self.presets_file.write_text(json.dumps(all_, indent=1))
 
     def preset_state(self) -> dict:
-        """The four tuning knobs as they stand - None means "the profile decides", exactly like an untouched widget."""
+        """The tuning knobs as they stand - None means "the profile decides", exactly like an untouched widget."""
         return {"profile": self.profile.currentText(),
                 "notes": None if self.notes.currentText() == PROFILE_DEFAULT else self.notes.currentText(),
                 "confidence": None if self.confidence.value() <= 0 else self.confidence.value(),
-                "separation": None if self.separation.currentText() == PROFILE_DEFAULT else self.separation.currentText()}
+                "separation": None if self.separation.currentText() == PROFILE_DEFAULT else self.separation.currentText(),
+                "drums": None if self.drums.currentText() == "normal" else self.drums.currentText()}
 
     def save_preset(self, name: str):
         if not name.strip():
@@ -374,6 +383,7 @@ class Window(QMainWindow):
         self.notes.setCurrentText(p.get("notes") or PROFILE_DEFAULT)
         self.confidence.setValue(float(p.get("confidence") or 0.0))   # 0.0 shows "profile default"
         self.separation.setCurrentText(p.get("separation") or PROFILE_DEFAULT)
+        self.drums.setCurrentText(p.get("drums") or "normal")      # presets saved before the drum knob: normal
 
     def _save_preset_dialog(self):
         name, ok = QInputDialog.getText(self, "save preset", "name")

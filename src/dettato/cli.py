@@ -56,6 +56,10 @@ def main(argv=None):
                         "the MIDI velocities follow this anchor, they do not all get louder)")
     g.add_argument("--stem-separation", choices=("low", "normal", "high"), default=None,
                    help="override the profile: high keeps instruments apart, low merges them into fewer tracks")
+    g.add_argument("--drum-detail", choices=("normal", "dense", "max"), default="normal",
+                   help="how many single strokes the drum track may keep: dense also takes hits 40 ms apart, "
+                        "max one every 20 ms (fast drum passages, snare rolls) - each step down lowers the hit "
+                        "threshold a little too, so more ghost hits appear (default: normal, the shipped 60 ms)")
     a = ap.parse_args(argv)
     if a.web:
         from .web import serve                              # imported here: neither CLI nor window need Gradio
@@ -79,7 +83,8 @@ def main(argv=None):
         sys.exit(f"dettato: not a tempo: {a.bpm} (a number between {BPM_FLOOR:g} and {BPM_CEIL:g})")
     from .pipeline import Dettato, write
 
-    tuning = resolve(profile=a.profile, notes=a.notes, min_confidence=a.min_confidence, separation=a.stem_separation)
+    tuning = resolve(profile=a.profile, notes=a.notes, min_confidence=a.min_confidence, separation=a.stem_separation,
+                     drum_detail=a.drum_detail)
     model = Dettato.from_pretrained(a.device, tuning)
     print(f"dettato: {len(songs)} file(s) on {model.device}", flush=True)
     if tuning:                                          # the thresholds this run actually uses (the profile included)

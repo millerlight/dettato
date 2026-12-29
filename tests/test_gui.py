@@ -44,6 +44,18 @@ def test_the_device_choice_offers_the_cpu_fallback(window):
     assert {"cpu", "cuda", "mps"} <= set(window.device.itemText(i) for i in range(window.device.count()))
 
 
+def test_the_drum_detail_knob_reaches_the_tuning_and_the_presets(tmp_path):
+    w1 = gui.Window("cpu", tmp_path / "presets.json")
+    w1.profile.setCurrentText("normal")
+    assert w1.drums.currentText() == "normal" and w1.tuning() == {}        # untouched: the shipped drum behaviour
+    w1.drums.setCurrentText("max")
+    assert w1.tuning() == {"min_gap_frames": 1, "drum_kit": 0.4, "orchestral_drum": 0.4, "timpani": 0.4}
+    w1.save_preset("rolls")
+    w2 = gui.Window("cpu", tmp_path / "presets.json")
+    w2.preset.setCurrentText("rolls")
+    assert w2.drums.currentText() == "max" and w2.tuning() == w1.tuning()
+
+
 def test_auto_is_not_handed_to_torch_as_a_device_name():
     assert gui._Run([], ".", "auto", {}).device is None         # None lets pipeline.default_device() choose
     assert gui._Run([], ".", "cpu", {}).device == "cpu"

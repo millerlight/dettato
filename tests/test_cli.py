@@ -75,6 +75,30 @@ def test_the_fine_tuning_flags_are_passed_on_as_thresholds(tmp_path, monkeypatch
     assert "thresholds: on_th=0.35 v2_th=0.4 keep_th=0.5 tau=0.06 tau2=0.24" in capsys.readouterr().out
 
 
+def test_the_drum_detail_flag_loosens_the_drum_track(tmp_path, monkeypatch, capsys):
+    seen = {}
+
+    class Model:
+        device = "cpu"
+
+        def thresholds(self):
+            return {"on_th": 0.25, "v2_th": 0.3, "keep_th": 0.4, "insert_th": 0.6, "tau": 0.1, "tau2": 0.4,
+                    "drum_kit": 0.45, "min_gap_frames": 2}
+
+        def transcribe(self, path, bpm=None, time_sig=None):
+            raise RuntimeError("not reached")
+
+    monkeypatch.setattr(pipeline.Dettato, "from_pretrained",
+                        classmethod(lambda cls, device=None, tuning=None: (seen.update(tuning=tuning), Model())[1]))
+    song = tmp_path / "a.wav"
+    song.write_bytes(b"")
+    with pytest.raises(SystemExit) as e:
+        cli.main([str(song), "-o", str(tmp_path / "out"), "--drum-detail", "dense"])
+    assert e.value.code == 1
+    assert seen["tuning"] == {"min_gap_frames": 2, "drum_kit": 0.45, "orchestral_drum": 0.45, "timpani": 0.45}
+    assert "thresholds: drum_kit=0.45 min_gap_frames=2" in capsys.readouterr().out
+
+
 def test_a_wrong_tempo_or_meter_stops_the_run_before_the_models_load(tmp_path, monkeypatch):
     monkeypatch.setattr(pipeline.Dettato, "from_pretrained", classmethod(lambda cls, device=None, tuning=None: pytest.fail("the models were loaded")))
     there = tmp_path / "there.wav"

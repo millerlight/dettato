@@ -40,6 +40,24 @@ def test_a_grouper_threshold_can_be_set_directly():
     assert decode_overrides(GROUPER_CFG, {"lam": 0.2})["lam"] == 0.2
 
 
+def test_drum_detail_loosens_the_drums_spacing_and_thresholds():
+    assert T.resolve(drum_detail="normal") == {}                       # the shipped values stay untouched
+    assert T.resolve(drum_detail="dense") == {"min_gap_frames": 2, "drum_kit": 0.45,
+                                              "orchestral_drum": 0.45, "timpani": 0.45}
+    d = T.resolve(profile="catch", drum_detail="max")                  # profile and drum knob go together
+    assert d["min_gap_frames"] == 1 and d["keep_th"] == 0.3
+    assert set(T.DRUMS) <= set(T.TH)                                   # the pipeline lets these names through
+
+
+def test_the_gap_decides_how_close_two_hits_on_one_drum_may_be():
+    import numpy as np
+    from dettato.drums.infer import peaks
+    prob = np.zeros((10, 1))
+    prob[2, 0], prob[4, 0] = 0.9, 0.8
+    assert list(peaks(prob, 0.5)[0]) == [2]                            # shipped 60 ms: the roll's second stroke dies
+    assert list(peaks(prob, 0.5, gap=1)[0]) == [2, 4]                  # loosened: both strokes survive
+
+
 def test_other_stages_names_are_left_out_of_the_grouper():
     assert "keep_th" not in decode_overrides(GROUPER_CFG, {"keep_th": 0.9})
 
