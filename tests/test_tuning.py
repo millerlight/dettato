@@ -49,6 +49,25 @@ def test_drum_detail_loosens_the_drums_spacing_and_thresholds():
     assert set(T.DRUMS) <= set(T.TH)                                   # the pipeline lets these names through
 
 
+def test_drum_dynamics_widens_the_track_velocity_range():
+    assert T.resolve(drum_dynamics="normal") == {}                     # as the model sang
+    assert T.resolve(drum_dynamics="wide") == {"drum_vel_gain": 1.5}
+    both = T.resolve(drum_detail="dense", drum_dynamics="wide+")       # the two drum knobs go together
+    assert both["drum_vel_gain"] == 1.9 and both["min_gap_frames"] == 2
+    assert "drum_vel_gain" in T.DRUMS and "drum_vel_gain" in T.TH
+
+
+def test_the_velocity_spread_makes_soft_softer_and_loud_harder():
+    import numpy as np
+    from dettato.drums.infer import spread
+    v = np.array([0.3, 0.5, 0.7, 0.9])                          # mean 0.6 - deliberately not a centered crowd
+    s = spread(v, 1.5)
+    assert np.allclose(s, [0.15, 0.45, 0.75, 1.05])             # widened around the track's own mean
+    assert s[0] < v[0] and s[-1] > v[-1] and abs(s.mean() - v.mean()) < 1e-12   # wider, never just louder
+    assert np.array_equal(spread(v, 1.0), v)                    # normal: the exact values
+    assert spread(np.array([]), 1.5).size == 0                  # a song without hits stays without hits
+
+
 def test_the_gap_decides_how_close_two_hits_on_one_drum_may_be():
     import numpy as np
     from dettato.drums.infer import peaks

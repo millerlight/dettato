@@ -74,12 +74,24 @@ min_gap_frames = 3     Mindestabstand zweier Hits auf derselben Trommel, in Fram
                                   1 Frame = 20 ms ist die Rastergrenze des Modells, darunter geht nichts.
                        hoch    -> verschluckt noch mehr schnelle Wiederholungen.
 router       = 0.50   entscheidet Drum-Kit- vs. Orchester-Percussion-Modell.
+drum_vel_gain = 1.0  Spreizung der Anschlagsdynamik (Velocity-Wahrscheinlichkeiten) um den eigenen Mittel-
+                       wert der Spur: > 1 -> leise Schlaege leiser, laute lauter, der Mittelwert bleibt exakt.
+                       Das Modell draeengt seine Velocities in die Mitte-hoch (gemessen: die meisten landen
+                       in MIDI 90..118) - ohne Spreizung klingt alles mittel-laut. Obergrenze MIDI 127: bei
+                       "wide+"clippt der obere Rand einzelne Schaerke an 127 fest.
 min_source_rate = 40000  Unter 40 kHz Quellrate werden Drums übersprungen (nicht tuningbar).
 
 Der Feinregler "drum detail" (CLI --drum-detail, Fenster-Combo "drum detail") bedient genau diese Werte:
   normal = shipped (60 ms Abstand, Schwelle 0.5) - dense = 40 ms und 0.45 - max = 20 ms und 0.4.
   Achtung: jeder Hit schreibt eine 100 ms lange Note; bei "max" ueberlappen dieselben Trommeln im MIDI,
   die Erkennung ist dann vollstaendig, das DAW-Playback kann duenner klingen.
+
+Der Feinregler "drum dynamics" (CLI --drum-dynamics, Fenster-Combo "drum dynamics", Web-Dropdown) bedient
+drum_vel_gain:
+  normal = 1.0 (wie gesungen) - wide = 1.5 - wide+ = 1.9.
+  Beispiel (gemessene Spur, MIDI 98..118, Std 4.5): wide -> 93..123 (Std 6.8), wide+ -> 88..126 (Std 8.6),
+  Mittelwert unveraendert ~109. Er kann nur spreizen, was das Modell erkannt hat - echte Pianissimi, die dem
+  Modell entgangen sind, erfindet er nicht.
 
 EMPFEHLUNG FÜR CLI-PATCH (Reihenfolge nach Hebelwirkung)
 --------------------------------------------------------

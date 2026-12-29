@@ -28,6 +28,17 @@ MIN_SOURCE_RATE = 40000      # the drum model reads the 7.8-20 kHz band: sources
 FPS = 50                     # output frame rate
 
 
+def spread(v, gain: float):
+    """Velocity probabilities widened around their own mean: ``gain`` > 1 makes soft hits softer and hard hits
+    harder while the average loudness stays exactly. A gain of 1 (or no hits) hands the values back untouched;
+    the caller clips as before."""
+    v = np.asarray(v, np.float64)
+    if gain == 1.0 or v.size == 0:
+        return v
+    m = v.mean()                                  # the track's own middle, not a fixed 0.5: the model's velocities
+    return m + (v - m) * gain                     # crowd near the top - a fixed pivot there would just make all of them loud
+
+
 def peaks(prob: np.ndarray, th: float, gap: int = 3) -> tuple[np.ndarray, np.ndarray]:
     """(T, L) onset probabilities -> (frames, lanes) of the local maxima >= th, at least ``gap`` frames apart per lane."""
     T, L = prob.shape
@@ -61,6 +72,8 @@ class DrumTranscriber:
         self.th_kit, self.th_drum, self.th_timpani, self.th_router = th["drum_kit"], th["orchestral_drum"], th["timpani"], th["router"]
         # minimum distance of two hits on one drum, in frames at 50 fps: 3 -> 60 ms. tuning.py's drum_detail loosens it.
         self.gap = max(1, int(config.get("min_gap_frames", 3)))
+        # how wide the track's dynamic range is written: 1 = as the model sang, > 1 widens (tuning.py's drum_dynamics).
+        self.vel_gain = float(config.get("drum_vel_gain", 1.0))
         self.kit = DrumNet(config["drum_kit"])
         self.kit.load_state_dict(_split(state, "drum_kit."))
         self.kit.to(self.device).eval()
@@ -87,6 +100,8 @@ class DrumTranscriber:
                 t.th_router = float(v)
             elif k == "min_gap_frames":
                 t.gap = max(1, int(v))
+            elif k == "drum_vel_gain":
+                t.vel_gain = float(v)
         return t
 
     def n_params(self) -> int:
@@ -122,7 +137,7 @@ class DrumTranscriber:
         """-> (onset seconds, key, velocity 0-1, which model: "drum-kit" / "orchestral")"""
         if P["router"] < self.th_router:
             fr, ln = peaks(P["kit"], self.th_kit, self.gap)
-            return fr / FPS, np.array([KEYS[lane] for lane in ln], np.int64), P["kit_vel"][fr, ln], "drum-kit"
+            return fr / FPS, np.array([KEYS[lane] for lane in ln], np.int64), spread(P["kit_vel"][fr, ln], self.vel_gain), "drum-kit"
         fd, ld = peaks(P["drum"], self.th_drum, self.gap)
         on, ks, vs = list(fd / FPS), [KEYS[lane] for lane in ld], list(P["vel"][fd, ld])
         seen: dict[int, list] = {}
@@ -138,7 +153,7 @@ class DrumTranscriber:
             ks.append(k)
             vs.append(float(np.clip(P["timpani"][f, lane], 0.3, 1.0)))
         order = np.argsort(on, kind="stable")
-        return np.array(on)[order], np.array(ks, np.int64)[order], np.array(vs)[order], "orchestral"
+        return np.array(on)[order], np.array(ks, np.int64)[order], spread(vs, self.vel_gain)[order], "orchestral"
 
     def transcribe(self, audio: np.ndarray, sr: int = SR) -> list[dict]:
         """Mono audio (from a source recorded at >= 40 kHz) -> drum hits sorted by onset. Audio at another rate than 44.1 kHz is

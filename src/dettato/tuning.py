@@ -32,22 +32,30 @@ DRUM_DETAIL = {"normal": {},
                "dense": {"min_gap_frames": 2, "drum_kit": 0.45, "orchestral_drum": 0.45, "timpani": 0.45},
                "max": {"min_gap_frames": 1, "drum_kit": 0.4, "orchestral_drum": 0.4, "timpani": 0.4}}
 
+# fine knob: "how wide is the drum track's dynamic range?" -> the spread of the drum model's velocity probability.
+# that head reports a probability crowded around the middle-high (measured: most MIDI velocities land in 90..118).
+# Around the track's own mean a factor above 1 makes soft hits softer and hard hits harder, the average loudness
+# exactly kept (infer.spread); normal changes nothing.
+DRUM_DYNAMICS = {"normal": {}, "wide": {"drum_vel_gain": 1.5}, "wide+": {"drum_vel_gain": 1.9}}
+
 # every internal name a user may override, by stage (see docs/feintuning-parameter.txt)
 TRANSCRIBER = ("on_th", "off_th", "fr_th", "fr_low_frames", "on_nms", "v2_th")
 EVIDENCE = ("keep_th", "insert_th")
 GROUPER = ("tau", "tau2", "lam", "min_notes", "refine", "alpha", "merge", "absorb", "absorb_frac")
-DRUMS = ("drum_kit", "orchestral_drum", "timpani", "router", "min_gap_frames")
+DRUMS = ("drum_kit", "orchestral_drum", "timpani", "router", "min_gap_frames", "drum_vel_gain")
 SEPARATION_KEY = "separation"                                    # the multiplier for tau and tau2 together
 TH = TRANSCRIBER + EVIDENCE + GROUPER + DRUMS + (SEPARATION_KEY,)
 
 
 def resolve(profile: str | None = None, notes: str | None = None, min_confidence: float | None = None,
-            separation: str | None = None, drum_detail: str | None = None, **extra) -> dict:
+            separation: str | None = None, drum_detail: str | None = None, drum_dynamics: str | None = None, **extra) -> dict:
     """The named knobs -> an override dict of internal thresholds. A fine knob wins over the profile that comes before it.
 
     ``min_confidence`` sets the transcriber's ``on_th``; the repairer's velocity anchor follows it automatically
     (pipeline.py), so the MIDI velocities stay on the same scale.
     ``drum_detail`` loosens the drum stage for fast passages and rolls (DRUM_DETAIL); the pitched stages are untouched.
+    ``drum_dynamics`` widens the drum track's dynamic range around its own mean (DRUM_DYNAMICS); the average
+    loudness never moves.
     ``extra`` allows the remaining internal names (programmatic use; the CLI does not expose them)."""
     ov = dict(PROFILES[profile]) if profile and profile != "normal" else {}
     if notes is not None:
@@ -60,6 +68,8 @@ def resolve(profile: str | None = None, notes: str | None = None, min_confidence
         ov[SEPARATION_KEY] = SEPARATION[separation]
     if drum_detail is not None:
         ov.update(DRUM_DETAIL[drum_detail])
+    if drum_dynamics is not None:
+        ov.update(DRUM_DYNAMICS[drum_dynamics])
     for k, v in extra.items():
         if v is None:
             continue

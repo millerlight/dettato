@@ -56,6 +56,17 @@ def test_the_drum_detail_knob_reaches_the_tuning_and_the_presets(tmp_path):
     assert w2.drums.currentText() == "max" and w2.tuning() == w1.tuning()
 
 
+def test_the_drum_dynamics_knob_reaches_the_tuning_and_the_presets(tmp_path):
+    w1 = gui.Window("cpu", tmp_path / "presets.json")
+    assert w1.dynamics.currentText() == "normal" and w1.tuning() == {}   # untouched: as the model sang
+    w1.dynamics.setCurrentText("wide")
+    assert w1.tuning() == {"drum_vel_gain": 1.5}
+    w1.save_preset("punch")
+    w2 = gui.Window("cpu", tmp_path / "presets.json")                 # a new window, as after a restart
+    w2.preset.setCurrentText("punch")
+    assert w2.dynamics.currentText() == "wide" and w2.tuning() == w1.tuning()
+
+
 def test_auto_is_not_handed_to_torch_as_a_device_name():
     assert gui._Run([], ".", "auto", {}).device is None         # None lets pipeline.default_device() choose
     assert gui._Run([], ".", "cpu", {}).device == "cpu"

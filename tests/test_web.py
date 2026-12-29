@@ -217,15 +217,20 @@ def test_drum_detail_reaches_the_model_tuning(tmp_path, monkeypatch):
     assert seen[-1]["min_gap_frames"] == 1
     web.transcribe_file(str(song), str(tmp_path / "out"), drum_detail="normal")
     assert "min_gap_frames" not in seen[-1]               # normal = the shipped spacing, nothing overridden
+    web.transcribe_file(str(song), str(tmp_path / "out"), drum_dynamics="wide")
+    assert seen[-1]["drum_vel_gain"] == 1.5               # the dynamics knob reaches the model too
+    web.transcribe_file(str(song), str(tmp_path / "out"), drum_dynamics="normal")
+    assert "drum_vel_gain" not in seen[-1]                # normal: as the model sang
 
 
 def test_presets_round_trip_through_the_shared_file(tmp_path):
     f = tmp_path / "presets.json"
     state = {"device": "cuda", "out": "musik/out", "profile": "clean", "notes": "more",
-             "confidence": 0.35, "separation": None, "drums": "dense"}
+             "confidence": 0.35, "separation": None, "drums": "dense", "dynamics": "wide"}
     assert web.preset_save("saal", state, f).startswith("preset 'saal' saved to")
     assert web.preset_names(f) == ["saal"]                # names only, the startup marker is never one to pick
-    assert web.preset_values("saal", f) == ("cuda", "clean", "more", 0.35, "profile default", "dense", "musik/out")
+    assert web.preset_values("saal", f) == ("cuda", "clean", "more", 0.35, "profile default", "dense",
+                                            "musik/out", "wide")
     assert web.preset_values("nope", f) is None           # a name that is not saved fills nothing
     assert json.loads(f.read_text())["saal"] == state     # same shape the window reads: both share this file
 
@@ -234,16 +239,17 @@ def test_a_preset_from_an_older_version_keeps_the_page_defaults(tmp_path):
     f = tmp_path / "presets.json"                         # saved before device, out and drum detail existed
     f.write_text('{"alt": {"profile": "noisy"}}')
     assert web.preset_values("alt", f) == ("auto", "noisy", "profile default", None, "profile default",
-                                           "normal", "dettato_out")
+                                           "normal", "dettato_out", "normal")
 
 
 def test_the_startup_preset_fills_the_fields_on_every_page_load(tmp_path):
     f = tmp_path / "presets.json"
-    web.preset_save("saal", {"profile": "clean", "drums": "dense", "out": "z"}, f)
+    web.preset_save("saal", {"profile": "clean", "drums": "dense", "out": "z", "dynamics": "wide+"}, f)
     assert web.startup_preset(f) is None and web.startup_values(f) == (None, None)   # nothing marked yet
     assert web.startup_mark("saal", f).startswith("preset 'saal' fills")
     name, values = web.startup_values(f)
-    assert name == "saal" and values[1] == "clean" and values[5] == "dense" and values[6] == "z"
+    assert name == "saal" and values[1] == "clean" and values[5] == "dense" and values[6] == "z" \
+        and values[7] == "wide+"
     assert web.startup_clear(f).startswith("the next page load")
     assert web.startup_preset(f) is None
     assert "saal" in json.loads(f.read_text())            # unticking forgets the mark, never the preset

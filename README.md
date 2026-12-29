@@ -103,7 +103,7 @@ dettato song.mp3 other.wav folder/ -o out/
 
 ### Fine-tuning
 
-Five flags retune the thresholds the stages decode with. The models and their weights are untouched, so nothing has to be
+Six flags retune the thresholds the stages decode with. The models and their weights are untouched, so nothing has to be
 re-downloaded and results stay comparable.
 
 ```bash
@@ -111,6 +111,7 @@ dettato song.mp3 -o out --profile clean                      # fewer notes, only
 dettato live.mp3 -o out --profile noisy --stem-separation high
 dettato song.mp3 -o out --notes less --min-confidence 0.3
 dettato song.mp3 -o out --drum-detail dense                  # fast drum passages and rolls keep their strokes
+dettato song.mp3 -o out --drum-dynamics wide                  # the drum track's soft hits softer, its hard hits harder
 ```
 
 | flag | choices | what it does |
@@ -120,6 +121,7 @@ dettato song.mp3 -o out --drum-detail dense                  # fast drum passage
 | `--min-confidence` | `0..1` | how sure the transcriber must be about an onset for it to count (default 0.25). The MIDI velocities follow this anchor, so a stricter value does not make everything louder |
 | `--stem-separation` | `low`, `normal`, `high` | `high` keeps instruments apart, `low` merges them into fewer tracks; overrides the profile |
 | `--drum-detail` | `normal`, `dense`, `max` | how many single strokes a drum track may keep: shipped, two hits on one drum are at least 60 ms apart - `dense` takes them from 40 ms, `max` from 20 ms (fast passages, snare rolls). Each step also lowers the hit threshold a little, so more ghost hits appear |
+| `--drum-dynamics` | `normal`, `wide`, `wide+` | how wide the drum track's dynamic range is written: the model crowds its velocities into the middle-high (measured: most land in MIDI 90..118) - `wide` spreads them around the track's own mean by x1.5, `wide+` by x1.9. Soft hits get softer, hard hits harder, the average loudness stays exactly |
 
 The thresholds each flag sets, and every other threshold, are listed in `docs/feintuning-parameter.txt`; the tables mapping the
 flags to them are in `dettato/tuning.py`. In Python they are one dict:
@@ -166,7 +168,7 @@ dettato-gui                    # the same
 
 Add files or a folder - or drag songs and folders straight onto the list - pick the output directory, press `transcribe`.
 The window is dark, carries a little keyboard icon, and its status line names the device used and how long a batch took.
-It carries the controls above as widgets: the device (`auto` / `cpu` / `cuda` / `mps`), a profile and the four
+It carries the controls above as widgets: the device (`auto` / `cpu` / `cuda` / `mps`), a profile and the five
 fine-tuning knobs. Save a knob combination under a name (`save`) and pick it back later (`preset`), delete it with
 `delete`; a preset carries the device and the output folder too, never the file list. Tick `use at startup` to have the
 picked preset fill everything the moment the window opens - untick it to start with the neutral shipped values again
@@ -198,7 +200,8 @@ player names the song it holds, and a click on a song in the list of loaded song
 empties the songs, the status and
 the results in one click.
 Pick the device, the
-profile and the fine-tuning knobs (the same as in the window, `drum detail` included), press `transcribe`, and
+profile and the fine-tuning knobs (the same as in the window, `drum detail` and `drum dynamics` included), press
+`transcribe`, and
 download the `.mid` and the `.json` of every song or
 the whole stack as one `results.zip`. A stack runs one song after the other, the models are loaded once for the whole
 stack, and one unreadable file only counts - the rest keeps going. The models stay loaded on the server between songs,

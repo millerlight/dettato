@@ -21,7 +21,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from .tuning import DRUM_DETAIL, PROFILES, resolve
+from .tuning import DRUM_DETAIL, DRUM_DYNAMICS, PROFILES, resolve
 
 MISSING = 'dettato: the web interface needs Gradio -  pip install "dettato[web]"'
 
@@ -51,13 +51,14 @@ def _defaulted(value):
     return None if value in (None, "", DEFAULT) or value == 0 else value
 
 
-def _model_for(device, profile, notes, min_confidence, separation, drum_detail=None):
+def _model_for(device, profile, notes, min_confidence, separation, drum_detail=None, drum_dynamics=None):
     """The knobs of the page -> the warm model set."""
     return get_model(None if device in (None, "", "auto") else device,
                      resolve(profile=profile, notes=_defaulted(notes),
                              min_confidence=_defaulted(min_confidence),
                              separation=_defaulted(separation),
-                             drum_detail=None if drum_detail in (None, "", "normal") else drum_detail))
+                             drum_detail=None if drum_detail in (None, "", "normal") else drum_detail,
+                             drum_dynamics=None if drum_dynamics in (None, "", "normal") else drum_dynamics))
 
 
 # ------------------------------------------------------------------ presets (plain python, no Gradio - the window shares this file)
@@ -92,14 +93,15 @@ def preset_names(presets_file: str | Path = "") -> list[str]:
 
 
 def preset_values(name: str, presets_file: str | Path = "") -> tuple | None:
-    """A saved preset as the page shows it: (device, profile, notes, min confidence, separation, drum detail, out).
-    None for a name that is not saved; keys a preset lacks (saved by an older version) keep the page's own defaults."""
+    """A saved preset as the page shows it: (device, profile, notes, min confidence, separation, drum detail,
+    out, drum dynamics). None for a name that is not saved; keys a preset lacks (saved by an older version)
+    keep the page's own defaults."""
     p = _read_presets(presets_file).get(name)
     if p is None:
         return None
     return (p.get("device") or "auto", p.get("profile") or "normal", p.get("notes") or DEFAULT,
             p.get("confidence") or None, p.get("separation") or DEFAULT, p.get("drums") or "normal",
-            p.get("out") or "dettato_out")
+            p.get("out") or "dettato_out", p.get("dynamics") or "normal")
 
 
 def preset_save(name: str, state: dict, presets_file: str | Path = "") -> str:
@@ -314,7 +316,7 @@ def zip_results(midis, jss, out_dir="dettato_out", name="results"):
 
 def transcribe_batch(files=None, folder="", out_dir="dettato_out", device="auto",
                      profile="normal", notes=None, min_confidence=None, separation=None, drum_detail=None,
-                     progress=None):
+                     drum_dynamics=None, progress=None):
     """The queue on the page: several picked files (a folder opened in the song dialog counts as its selected
     files, zips included), one song after the
     other, the models loaded once for the whole stack (a second song of the same settings costs no reload).
@@ -327,7 +329,7 @@ def transcribe_batch(files=None, folder="", out_dir="dettato_out", device="auto"
         return ("FAILED " + ", ".join(problems) if problems else
                 "Pick one or more audio files (or a zip of them): open the folder they live in and select them all."), [], [], None
     try:
-        model = _model_for(device, profile, notes, min_confidence, separation, drum_detail)
+        model = _model_for(device, profile, notes, min_confidence, separation, drum_detail, drum_dynamics)
     except Exception as e:  # noqa: BLE001
         return f"FAILED {e!r}", [], [], None
 
@@ -355,7 +357,7 @@ def transcribe_batch(files=None, folder="", out_dir="dettato_out", device="auto"
 
 
 def transcribe_file(path, out_dir="dettato_out", device="auto", profile="normal",
-                    notes=None, min_confidence=None, separation=None, drum_detail=None):
+                    notes=None, min_confidence=None, separation=None, drum_detail=None, drum_dynamics=None):
     """The worker behind the page for ONE song - plain python (no Gradio), so tests and scripts can call it too.
 
     Returns (status, midi path, json path); on trouble (status, None, None) - the page shows the
@@ -364,7 +366,7 @@ def transcribe_file(path, out_dir="dettato_out", device="auto", profile="normal"
     if not path:
         return "Upload an audio file first.", None, None
     try:
-        model = _model_for(device, profile, notes, min_confidence, separation, drum_detail)
+        model = _model_for(device, profile, notes, min_confidence, separation, drum_detail, drum_dynamics)
     except Exception as e:  # noqa: BLE001
         return f"FAILED {e!r}", None, None
     err, midi, js = _attempt(model, path, out_dir)
@@ -403,6 +405,9 @@ def build(root="", presets_file=""):
                                          label="min confidence (blank = profile default)")
                     drums = gr.Dropdown(list(DRUM_DETAIL), value="normal", label="drum detail",
                                         info="60 ms apart / 40 ms / 20 ms - dense and max keep snare rolls, at more ghost hits")
+                    dyn = gr.Dropdown(list(DRUM_DYNAMICS), value="normal", label="drum dynamics",
+                                      info="wide / wide+ spread the drum velocities around the track's own mean - "
+                                           "soft hits softer, hard hits harder, the average loudness stays exactly")
                 out_dir = gr.Textbox(value="dettato_out", label="output folder (on this server)")
                 with gr.Row():
                     preset = gr.Dropdown(preset_names(presets_file), value=None, label="preset (shared with the window)",
@@ -421,12 +426,13 @@ def build(root="", presets_file=""):
                 js = gr.File(label="JSON summaries", file_count="multiple")
                 archive = gr.File(label="everything in one zip")
 
-        knobs = [device, profile, notes, min_conf, separation, drums, out_dir]
+        knobs = [device, profile, notes, min_conf, separation, drums, dyn, out_dir]
 
-        def run(picked, out_dir, device, profile, notes, min_conf, separation, drums,
+        def run(picked, out_dir, device, profile, notes, min_conf, separation, drums, dyn,
                 progress=gr.Progress()):
             # one stack, one line per song in the status box
             return transcribe_batch(_paths(picked), "", out_dir, device, profile, notes, min_conf, separation, drums,
+                                    dyn,
                                     progress=lambda done, total, name: progress(
                                         done / max(total, 1), desc=f"{name} ({done}/{total})"))
 
@@ -441,7 +447,7 @@ def build(root="", presets_file=""):
                 return [gr.update()] * len(knobs)
             return [gr.update(value=x) for x in v]
 
-        def save(p_name, device, profile, notes, min_conf, separation, drums, out_dir):
+        def save(p_name, device, profile, notes, min_conf, separation, drums, dyn, out_dir):
             name = (p_name or "").strip()
             if not name:
                 gr.Warning("type a name to save under first")
@@ -449,7 +455,8 @@ def build(root="", presets_file=""):
             gr.Info(preset_save(name, {"device": device, "out": out_dir, "profile": profile,
                                        "notes": _defaulted(notes), "confidence": _defaulted(min_conf),
                                        "separation": _defaulted(separation),
-                                       "drums": None if drums in (None, "", "normal") else drums}, presets_file))
+                                       "drums": None if drums in (None, "", "normal") else drums,
+                                       "dynamics": None if dyn in (None, "", "normal") else dyn}, presets_file))
             return gr.update(choices=preset_names(presets_file), value=name)
 
         def delete(pick):
@@ -486,7 +493,7 @@ def build(root="", presets_file=""):
         p_default.change(default_toggled, [p_default, preset], p_default)
         demo.load(page_open, None, [preset, p_default] + knobs)   # the browser asked for the page: replay the saved state
 
-        go.click(run, inputs=[songs, out_dir, device, profile, notes, min_conf, separation, drums],
+        go.click(run, inputs=[songs, out_dir, device, profile, notes, min_conf, separation, drums, dyn],
                  outputs=[status, midi, js, archive])   # exactly the order transcribe_batch returns them in
         clear.click(wipe, None, [songs, player, status, midi, js, archive])
     return demo

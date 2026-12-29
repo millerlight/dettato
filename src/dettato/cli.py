@@ -60,6 +60,11 @@ def main(argv=None):
                    help="how many single strokes the drum track may keep: dense also takes hits 40 ms apart, "
                         "max one every 20 ms (fast drum passages, snare rolls) - each step down lowers the hit "
                         "threshold a little too, so more ghost hits appear (default: normal, the shipped 60 ms)")
+    g.add_argument("--drum-dynamics", choices=("normal", "wide", "wide+"), default="normal",
+                   help="how wide the drum track's dynamic range is written: the model crowds its velocities into "
+                        "the middle-high (most land in MIDI 90..118), wide spreads them around the track's own "
+                        "mean by x1.5, wide+ by x1.9 - soft hits get softer, hard hits harder, the average "
+                        "loudness stays exactly (default: normal, as the model sang)")
     a = ap.parse_args(argv)
     if a.web:
         from .web import serve                              # imported here: neither CLI nor window need Gradio
@@ -84,7 +89,7 @@ def main(argv=None):
     from .pipeline import Dettato, write
 
     tuning = resolve(profile=a.profile, notes=a.notes, min_confidence=a.min_confidence, separation=a.stem_separation,
-                     drum_detail=a.drum_detail)
+                     drum_detail=a.drum_detail, drum_dynamics=a.drum_dynamics)
     model = Dettato.from_pretrained(a.device, tuning)
     print(f"dettato: {len(songs)} file(s) on {model.device}", flush=True)
     if tuning:                                          # the thresholds this run actually uses (the profile included)

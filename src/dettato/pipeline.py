@@ -179,7 +179,7 @@ class Dettato:
         t, r, g = self.transcriber, self.repairer, self.grouper
         return {"on_th": t.th["on_th"], "v2_th": t.th.get("v2_th"), "keep_th": r.keep_th, "insert_th": r.insert_th,
                 "tau": g.params["tau"], "tau2": g.params["tau2"], "drum_kit": self.drums.th_kit,
-                "min_gap_frames": self.drums.gap}
+                "min_gap_frames": self.drums.gap, "drum_vel_gain": self.drums.vel_gain}
 
     @torch.no_grad()
     def pitched(self, x, batch: int = 2, stage=None):
