@@ -42,7 +42,7 @@ _NOTES = np.array([[0.0, 0.2, 60, 90], [1.0, 1.2, 64, 80], [5.5, 5.7, 40, 100]])
 
 
 def _four_bars_at_168(tmp_path):
-    """The chorus of _beispiel/: 5.714 s of notes, declared as 168 BPM 4/4 (see _beispiel/STATUS.md)."""
+    """A chorus-like stretch: 5.714 s of notes, declared as 168 BPM 4/4 (measured once on a real recording)."""
     t = pipeline.Transcription("beneath-the-line_168_4-4_chorus.mp3", 5.714285714285714,
                                [pipeline.Track("Guitar", 25, _NOTES)], bpm=168.0, time_signature=(4, 4))
     t.save_midi(str(tmp_path / "a.mid"))
