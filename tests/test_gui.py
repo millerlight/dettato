@@ -198,6 +198,58 @@ def test_a_preset_can_be_deleted_again(tmp_path):
     assert w.preset.currentText() == ""
 
 
+def test_a_preset_also_carries_the_device_and_the_out_folder(tmp_path):
+    w1 = gui.Window("cpu", tmp_path / "p.json")
+    w1.device.setCurrentText("cpu")
+    w1.out_edit.setText(str(tmp_path / "ziel"))
+    w1.save_preset("ort")
+    w2 = gui.Window("cpu", tmp_path / "p.json")            # a new window, as after a restart
+    assert w2.device.currentText() == "auto"               # untouched: nothing applies yet
+    w2.preset.setCurrentText("ort")
+    assert w2.device.currentText() == "cpu" and w2.out_edit.text() == str(tmp_path / "ziel")
+
+
+def test_a_preset_marked_at_startup_fills_the_knobs_on_its_own(tmp_path):
+    f = tmp_path / "p.json"
+    w1 = gui.Window("cpu", f)
+    w1.profile.setCurrentText("clean")
+    w1.drums.setCurrentText("dense")
+    w1.save_preset("always")
+    w1.preset.setCurrentText("always")
+    w1.startup.setChecked(True)
+    assert json.loads(f.read_text())[gui.STARTUP_KEY] == "always"
+    w2 = gui.Window("cpu", f)                             # a new window, as after a restart
+    assert w2.preset.currentText() == "always" and w2.startup.isChecked()
+    assert (w2.profile.currentText(), w2.drums.currentText()) == ("clean", "dense")
+    assert w2.tuning() == w1.tuning()                     # the knobs came up exactly as saved
+    w2.startup.setChecked(False)                          # untick: the next start stays on the shipped values
+    w3 = gui.Window("cpu", f)
+    assert w3.preset.currentText() == "" and not w3.startup.isChecked()
+    assert (w3.profile.currentText(), w3.drums.currentText()) == ("normal", "normal")
+
+
+def test_the_startup_marker_is_no_pickable_preset_and_dies_with_its_preset(tmp_path):
+    f = tmp_path / "p.json"
+    w = gui.Window("cpu", f)
+    w.save_preset("x")
+    w.preset.setCurrentText("x")
+    w.startup.setChecked(True)
+    assert gui.STARTUP_KEY not in [w.preset.itemText(i) for i in range(w.preset.count())]   # the box only shows real presets
+    w._delete_preset_clicked()
+    assert json.loads(f.read_text()) == {}                # deleting the preset also drops the marker
+    assert not w.startup.isChecked()
+    w2 = gui.Window("cpu", f)
+    assert w2.preset.currentText() == "" and not w2.startup.isChecked()
+
+
+def test_ticking_startup_without_a_pick_refuses_and_stays_off(tmp_path):
+    w = gui.Window("cpu", tmp_path / "p.json")
+    w.startup.setChecked(True)                            # nothing picked: the box refuses
+    assert not w.startup.isChecked()
+    assert w.status.text().startswith("pick a preset first")
+    assert not (tmp_path / "p.json").exists()             # refusing writes nothing at all
+
+
 def test_a_written_song_names_both_of_its_files(tmp_path):
     run = gui._Run([("song", "song.wav")], tmp_path, "cpu", {}, FakeModel())
     lines = []

@@ -13,9 +13,9 @@ from pathlib import Path
 try:
     from PySide6.QtCore import QPointF, QRectF, QStandardPaths, QThread, Qt, QUrl, Signal
     from PySide6.QtGui import QBrush, QColor, QDesktopServices, QIcon, QPainter, QPalette, QPen, QPixmap
-    from PySide6.QtWidgets import (QApplication, QComboBox, QDoubleSpinBox, QFileDialog, QGridLayout, QHBoxLayout, QInputDialog,
-                                   QLabel, QLineEdit, QListWidget, QMainWindow, QProgressBar, QPushButton, QTextEdit, QVBoxLayout,
-                                   QWidget)
+    from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QGridLayout, QHBoxLayout,
+                                   QInputDialog, QLabel, QLineEdit, QListWidget, QMainWindow, QProgressBar, QPushButton,
+                                   QTextEdit, QVBoxLayout, QWidget)
 except ImportError:                                     # the optional extra, so the message says how to get it
     sys.exit("dettato: the window needs PySide6 - install it with: pip install 'dettato[gui]' or pip install PySide6")
 
@@ -28,6 +28,7 @@ from .pipeline import Dettato, default_device, warm, write
 from .tuning import DRUM_DETAIL, NOTES, PROFILES, SEPARATION, resolve
 
 PROFILE_DEFAULT = "profile default"
+STARTUP_KEY = "__startup__"          # reserved key in presets.json: the preset that fills the knobs at every window start
 
 
 def _row(*widgets) -> QHBoxLayout:
@@ -217,6 +218,7 @@ class Window(QMainWindow):
         self.device.setToolTip("auto takes cuda (also ROCm), else mps, else cpu - without a GPU the CPU is used")
         self.profile = QComboBox()
         self.profile.addItems(sorted(PROFILES))
+        self.profile.setCurrentText("normal")               # the shipped behaviour, like the CLI - alphabetically "catch" would come first
         self.notes = QComboBox()
         self.notes.addItems([PROFILE_DEFAULT] + list(NOTES))
         self.confidence = QDoubleSpinBox()
@@ -234,13 +236,17 @@ class Window(QMainWindow):
                               "lowers the hit threshold a bit too, so more ghost hits appear")
 
         self.preset = QComboBox()                             # saved settings: one name for the knobs above
-        self.preset.setToolTip("a saved preset fills the tuning knobs below; it never changes the files list")
+        self.preset.setToolTip("a saved preset fills the device, the tuning knobs and the output folder; it never changes the files list")
         self.preset.currentTextChanged.connect(self.apply_preset)
         save_preset, del_preset = QPushButton("save"), QPushButton("delete")
-        save_preset.setToolTip("save the tuning knobs under a name, so the same settings come back with one pick")
+        save_preset.setToolTip("save device, tuning knobs and output folder under a name, so the same settings come back with one pick")
         del_preset.setToolTip("forget the preset that is picked")
         save_preset.clicked.connect(self._save_preset_dialog)
         del_preset.clicked.connect(self._delete_preset_clicked)
+        self.startup = QCheckBox("use at startup")            # the picked preset also fills the knobs at the next window start
+        self.startup.setToolTip("tick to let the picked preset start with this window, every time;\n"
+                                "untick to start with the neutral shipped values again")
+        self.startup.toggled.connect(self._startup_toggled)
         self._reload_presets()
 
         self.start = QPushButton("transcribe")
@@ -260,6 +266,15 @@ class Window(QMainWindow):
         self.status = QLabel((f"device: {self.device_hint}" if self.device_hint != "cpu" else
                               "device: cpu - no GPU found, so the CPU is used (slower, same result)") + cache)
 
+        startup = self._read_presets().get(STARTUP_KEY)       # the marker from an earlier session: fill the knobs with it now
+        if startup in {self.preset.itemText(i) for i in range(self.preset.count())}:
+            self.startup.blockSignals(True)                   # replaying the saved state is not the user ticking the box
+            self.preset.setCurrentText(startup)               # its signal runs apply_preset over device, knobs and out folder
+            self.startup.setChecked(True)
+            self.startup.blockSignals(False)
+        elif startup:                                         # a preset deleted straight in the file: drop the marker too
+            self._clear_startup()
+
         settings = QGridLayout()
         for row, (label, widget) in enumerate((("device", self.device), ("profile", self.profile), ("notes", self.notes),
                                                ("min confidence", self.confidence), ("stem separation", self.separation),
@@ -267,7 +282,7 @@ class Window(QMainWindow):
             settings.addWidget(QLabel(label), row, 0)
             settings.addWidget(widget, row, 1)
         settings.addWidget(QLabel("preset"), 6, 0)           # row 6: the six knobs above used rows 0..5
-        settings.addLayout(_row(self.preset, save_preset, del_preset), 6, 1)
+        settings.addLayout(_row(self.preset, save_preset, del_preset, self.startup), 6, 1)
         left = QVBoxLayout()
         left.addWidget(QLabel("songs"))
         left.addWidget(self.files, 1)
@@ -339,7 +354,7 @@ class Window(QMainWindow):
 
     # ---------------------------------------------------------------- presets
     def _reload_presets(self, keep: str | None = None):
-        names = sorted(self._read_presets())
+        names = sorted(n for n in self._read_presets() if n != STARTUP_KEY)   # the startup marker is not a preset to pick
         self.preset.blockSignals(True)                        # refilling the box is not the user picking something
         self.preset.clear()
         self.preset.addItem("")                               # an empty pick leaves every knob as it is
@@ -359,8 +374,10 @@ class Window(QMainWindow):
         self.presets_file.write_text(json.dumps(all_, indent=1))
 
     def preset_state(self) -> dict:
-        """The tuning knobs as they stand - None means "the profile decides", exactly like an untouched widget."""
-        return {"profile": self.profile.currentText(),
+        """Device, output folder and tuning knobs as they stand - None means "the profile decides", exactly like an untouched widget."""
+        return {"device": self.device.currentText(),
+                "out": str(self.chosen_out()),
+                "profile": self.profile.currentText(),
                 "notes": None if self.notes.currentText() == PROFILE_DEFAULT else self.notes.currentText(),
                 "confidence": None if self.confidence.value() <= 0 else self.confidence.value(),
                 "separation": None if self.separation.currentText() == PROFILE_DEFAULT else self.separation.currentText(),
@@ -379,6 +396,10 @@ class Window(QMainWindow):
         p = self._read_presets().get(name)
         if p is None:
             return                                            # the empty placeholder (or a name that was just deleted)
+        if p.get("device"):                                   # presets saved before device/out were carried: leave those two
+            self.device.setCurrentText(p["device"])
+        if p.get("out"):
+            self.out_edit.setText(p["out"])
         self.profile.setCurrentText(p.get("profile", "normal"))
         self.notes.setCurrentText(p.get("notes") or PROFILE_DEFAULT)
         self.confidence.setValue(float(p.get("confidence") or 0.0))   # 0.0 shows "profile default"
@@ -395,9 +416,38 @@ class Window(QMainWindow):
         all_ = self._read_presets()
         if name in all_:
             del all_[name]
+            if all_.get(STARTUP_KEY) == name:
+                del all_[STARTUP_KEY]                         # a startup marker on a gone preset must not linger
+                self.startup.blockSignals(True)
+                self.startup.setChecked(False)
+                self.startup.blockSignals(False)
             self._write_presets(all_)
             self._reload_presets()
             self.status.setText(f"preset '{name}' deleted")
+
+    def _startup_toggled(self, on: bool):
+        """The "use at startup" box: remember the picked preset for the next window start, or forget it."""
+        if not on:
+            self._clear_startup()
+            self.status.setText("next start uses the neutral shipped values again")
+            return
+        name = self.preset.currentText()
+        if not name:
+            self.startup.blockSignals(True)
+            self.startup.setChecked(False)                    # nothing picked: the box cannot mark an empty pick
+            self.startup.blockSignals(False)
+            self.status.setText("pick a preset first, then tick 'use at startup'")
+            return
+        all_ = self._read_presets()
+        all_[STARTUP_KEY] = name
+        self._write_presets(all_)
+        self.status.setText(f"preset '{name}' fills the knobs at every start from now on")
+
+    def _clear_startup(self):
+        all_ = self._read_presets()
+        if STARTUP_KEY in all_:
+            del all_[STARTUP_KEY]
+            self._write_presets(all_)
 
     # ---------------------------------------------------------------- the run
     def begin(self):
