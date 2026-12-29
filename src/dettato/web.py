@@ -406,8 +406,8 @@ def build(root="", presets_file=""):
                     drums = gr.Dropdown(list(DRUM_DETAIL), value="normal", label="drum detail",
                                         info="60 ms apart / 40 ms / 20 ms - dense and max keep snare rolls, at more ghost hits")
                     dyn = gr.Dropdown(list(DRUM_DYNAMICS), value="normal", label="drum dynamics",
-                                      info="wide / wide+ spread the drum velocities around the track's own mean - "
-                                           "soft hits softer, hard hits harder, the average loudness stays exactly")
+                                      info="wide x1.5 / wide+ x1.9 / maxi x2.3 around the track's own mean - soft "
+                                           "hits softer, hard hits harder, the average loudness stays exactly")
                 out_dir = gr.Textbox(value="dettato_out", label="output folder (on this server)")
                 with gr.Row():
                     preset = gr.Dropdown(preset_names(presets_file), value=None, label="preset (shared with the window)",

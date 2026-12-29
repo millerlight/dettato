@@ -52,6 +52,7 @@ def test_drum_detail_loosens_the_drums_spacing_and_thresholds():
 def test_drum_dynamics_widens_the_track_velocity_range():
     assert T.resolve(drum_dynamics="normal") == {}                     # as the model sang
     assert T.resolve(drum_dynamics="wide") == {"drum_vel_gain": 1.5}
+    assert T.resolve(drum_dynamics="maxi") == {"drum_vel_gain": 2.3}   # the widest step the ceiling allows
     both = T.resolve(drum_detail="dense", drum_dynamics="wide+")       # the two drum knobs go together
     assert both["drum_vel_gain"] == 1.9 and both["min_gap_frames"] == 2
     assert "drum_vel_gain" in T.DRUMS and "drum_vel_gain" in T.TH

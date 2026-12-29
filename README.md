@@ -121,7 +121,7 @@ dettato song.mp3 -o out --drum-dynamics wide                  # the drum track's
 | `--min-confidence` | `0..1` | how sure the transcriber must be about an onset for it to count (default 0.25). The MIDI velocities follow this anchor, so a stricter value does not make everything louder |
 | `--stem-separation` | `low`, `normal`, `high` | `high` keeps instruments apart, `low` merges them into fewer tracks; overrides the profile |
 | `--drum-detail` | `normal`, `dense`, `max` | how many single strokes a drum track may keep: shipped, two hits on one drum are at least 60 ms apart - `dense` takes them from 40 ms, `max` from 20 ms (fast passages, snare rolls). Each step also lowers the hit threshold a little, so more ghost hits appear |
-| `--drum-dynamics` | `normal`, `wide`, `wide+` | how wide the drum track's dynamic range is written: the model crowds its velocities into the middle-high (measured: most land in MIDI 90..118) - `wide` spreads them around the track's own mean by x1.5, `wide+` by x1.9. Soft hits get softer, hard hits harder, the average loudness stays exactly |
+| `--drum-dynamics` | `normal`, `wide`, `wide+`, `maxi` | how wide the drum track's dynamic range is written: the model crowds its velocities into the middle-high (measured: most land in MIDI 90..118) - `wide` spreads them around the track's own mean by x1.5, `wide+` by x1.9, `maxi` by x2.3. Soft hits get softer, hard hits harder, the average loudness stays exactly (`maxi` can pin a few of the hardest hits at 127) |
 
 The thresholds each flag sets, and every other threshold, are listed in `docs/feintuning-parameter.txt`; the tables mapping the
 flags to them are in `dettato/tuning.py`. In Python they are one dict:

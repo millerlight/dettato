@@ -239,8 +239,9 @@ class Window(QMainWindow):
         self.dynamics.setCurrentText("normal")
         self.dynamics.setToolTip("how wide the drum track's dynamic range is written: the model crowds its\n"
                                  "velocities into the middle-high (most land in MIDI 90..118). wide spreads them\n"
-                                 "around the track's own mean by x1.5, wide+ by x1.9 - soft hits get softer, hard\n"
-                                 "hits harder, the average loudness stays exactly the same")
+                                 "around the track's own mean by x1.5, wide+ by x1.9, maxi by x2.3 - soft hits get\n"
+                                 "softer, hard hits harder, the average loudness stays exactly the same\n"
+                                 "(maxi can pin a few of the hardest hits at MIDI 127)")
 
         self.preset = QComboBox()                             # saved settings: one name for the knobs above
         self.preset.setToolTip("a saved preset fills the device, the tuning knobs and the output folder; it never changes the files list")

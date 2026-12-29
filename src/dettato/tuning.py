@@ -35,8 +35,10 @@ DRUM_DETAIL = {"normal": {},
 # fine knob: "how wide is the drum track's dynamic range?" -> the spread of the drum model's velocity probability.
 # that head reports a probability crowded around the middle-high (measured: most MIDI velocities land in 90..118).
 # Around the track's own mean a factor above 1 makes soft hits softer and hard hits harder, the average loudness
-# exactly kept (infer.spread); normal changes nothing.
-DRUM_DYNAMICS = {"normal": {}, "wide": {"drum_vel_gain": 1.5}, "wide+": {"drum_vel_gain": 1.9}}
+# exactly kept (infer.spread); normal changes nothing. maxi x2.3 is the practical end: measured, beyond it a
+# growing share of the hardest hits pins at MIDI 127.
+DRUM_DYNAMICS = {"normal": {}, "wide": {"drum_vel_gain": 1.5}, "wide+": {"drum_vel_gain": 1.9},
+                 "maxi": {"drum_vel_gain": 2.3}}
 
 # every internal name a user may override, by stage (see docs/feintuning-parameter.txt)
 TRANSCRIBER = ("on_th", "off_th", "fr_th", "fr_low_frames", "on_nms", "v2_th")
