@@ -2,7 +2,9 @@
 
 The one test that looks at the page itself may use Gradio.
 """
+import json
 import os
+import sys
 import types
 import zipfile
 
@@ -191,12 +193,92 @@ def test_a_row_of_the_loaded_list_is_the_song_that_plays(tmp_path):
     assert web.play_picked(every, None)["value"] == str(three)   # no row data: the last song of the field
 
 
-def test_the_row_click_listener_carries_the_hint_gradio_reads():
+def test_the_row_click_listener_carries_the_hint_gradio_reads(tmp_path):
     """ohne das aufloesbare Typ-Hint schenkt Gradio den SelectData nicht ein - der Zeilenklick bliebe stumm"""
     gr = pytest.importorskip("gradio")
     from gradio.utils import get_type_hints
-    web.build()                                        # the file picks up gradio in there, and binds the hint
+    web.build(presets_file=str(tmp_path / "presets.json"))   # the file picks up gradio in there, and binds the hint
     assert get_type_hints(web.play_picked)["sel"] is gr.SelectData
+
+
+def test_drum_detail_reaches_the_model_tuning(tmp_path, monkeypatch):
+    seen = []
+
+    def fake(cls, device=None, tuning=None):
+        seen.append(tuning)
+        return FakeModel()
+
+    monkeypatch.setattr("dettato.pipeline.Dettato.from_pretrained", classmethod(fake))
+    song = tmp_path / "song.wav"
+    song.write_bytes(b"RIFF")
+    web.transcribe_file(str(song), str(tmp_path / "out"), drum_detail="dense")
+    assert seen[-1]["min_gap_frames"] == 2 and seen[-1]["drum_kit"] == 0.45
+    web.transcribe_batch(folder=str(tmp_path), out_dir=str(tmp_path / "out2"), drum_detail="max")
+    assert seen[-1]["min_gap_frames"] == 1
+    web.transcribe_file(str(song), str(tmp_path / "out"), drum_detail="normal")
+    assert "min_gap_frames" not in seen[-1]               # normal = the shipped spacing, nothing overridden
+
+
+def test_presets_round_trip_through_the_shared_file(tmp_path):
+    f = tmp_path / "presets.json"
+    state = {"device": "cuda", "out": "musik/out", "profile": "clean", "notes": "more",
+             "confidence": 0.35, "separation": None, "drums": "dense"}
+    assert web.preset_save("saal", state, f).startswith("preset 'saal' saved to")
+    assert web.preset_names(f) == ["saal"]                # names only, the startup marker is never one to pick
+    assert web.preset_values("saal", f) == ("cuda", "clean", "more", 0.35, "profile default", "dense", "musik/out")
+    assert web.preset_values("nope", f) is None           # a name that is not saved fills nothing
+    assert json.loads(f.read_text())["saal"] == state     # same shape the window reads: both share this file
+
+
+def test_a_preset_from_an_older_version_keeps_the_page_defaults(tmp_path):
+    f = tmp_path / "presets.json"                         # saved before device, out and drum detail existed
+    f.write_text('{"alt": {"profile": "noisy"}}')
+    assert web.preset_values("alt", f) == ("auto", "noisy", "profile default", None, "profile default",
+                                           "normal", "dettato_out")
+
+
+def test_the_startup_preset_fills_the_fields_on_every_page_load(tmp_path):
+    f = tmp_path / "presets.json"
+    web.preset_save("saal", {"profile": "clean", "drums": "dense", "out": "z"}, f)
+    assert web.startup_preset(f) is None and web.startup_values(f) == (None, None)   # nothing marked yet
+    assert web.startup_mark("saal", f).startswith("preset 'saal' fills")
+    name, values = web.startup_values(f)
+    assert name == "saal" and values[1] == "clean" and values[5] == "dense" and values[6] == "z"
+    assert web.startup_clear(f).startswith("the next page load")
+    assert web.startup_preset(f) is None
+    assert "saal" in json.loads(f.read_text())            # unticking forgets the mark, never the preset
+
+
+def test_a_startup_marker_never_survives_its_preset(tmp_path):
+    f = tmp_path / "p.json"
+    web.preset_save("x", {"profile": "normal"}, f)
+    web.startup_mark("x", f)
+    msg, was = web.preset_delete("x", f)
+    assert was and "startup mark" in msg
+    assert json.loads(f.read_text()) == {}
+    assert web.preset_delete("x", f) == ("preset 'x' is not saved", False)
+    web.preset_save("y", {}, f)
+    web.startup_mark("y", f)
+    all_ = json.loads(f.read_text())                      # deleted straight in the file, as a person might do
+    del all_["y"]
+    web._write_presets(all_, f)
+    assert web.startup_preset(f) is None                  # reading drops the stale marker from the file too
+    assert json.loads(f.read_text()) == {}
+
+
+def test_an_unsaved_name_is_never_marked(tmp_path):
+    f = tmp_path / "p.json"
+    assert web.startup_mark("ghost", f).endswith("nothing marked")
+    assert not f.exists()                                 # refusing writes nothing at all
+
+
+def test_the_shared_presets_file_sits_where_the_window_reads_it(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    expected = tmp_path if not sys.platform == "darwin" else tmp_path / "Library" / "Application Support"
+    assert web.presets_path() == expected / "dettato" / "presets.json"
 
 
 def test_a_new_song_lands_in_the_player_at_its_start(tmp_path):

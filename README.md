@@ -198,11 +198,16 @@ player names the song it holds, and a click on a song in the list of loaded song
 empties the songs, the status and
 the results in one click.
 Pick the device, the
-profile and the three fine-tuning knobs, press `transcribe`, and download the `.mid` and the `.json` of every song or
+profile and the fine-tuning knobs (the same as in the window, `drum detail` included), press `transcribe`, and
+download the `.mid` and the `.json` of every song or
 the whole stack as one `results.zip`. A stack runs one song after the other, the models are loaded once for the whole
 stack, and one unreadable file only counts - the rest keeps going. The models stay loaded on the server between songs,
 and the same naming applies: nothing is ever overwritten, a repeat becomes `song(1).mid` and a second stack gets
 `results(1).zip`.
+Knob combinations save under a name too: type a name and press `save`, pick the name back from `preset`, delete it
+with `delete`, and tick `use at startup` to have the picked preset fill device, knobs and output folder every time
+the page opens. The presets are one shared file (`presets.json` under `~/.config/dettato`, Windows AppData or macOS
+Application Support) that the window reads and writes as well - a name saved in one appears in the other.
 `--root` limits which files of the server the page is allowed to serve - previews and downloads (default: the home of
 the machine serving the page): Gradio is started with `allowed_paths=[root]`, so nothing else on the machine is
 reachable.

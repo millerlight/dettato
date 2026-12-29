@@ -3,14 +3,17 @@
 Start it with `dettato --web` (or `dettato-web`), then open http://127.0.0.1:7860 :
 pick one or many songs - a folder opened in the song dialog counts as all its songs, a .zip as the songs inside
 it -, the last picked one plays right away,
-pick device and fine-tuning knobs, press transcribe, download the .mid and the .json of every song or
-the whole stack as one zip. The models stay loaded on the server between songs.
+pick device and fine-tuning knobs (the same as in the window, drum detail included), press transcribe, download the
+.mid and the .json of every song or the whole stack as one zip. The models stay loaded on the server between songs.
+A knob combination saves under a name (preset); the preset ticked "use at startup" fills the fields whenever the
+page opens. Presets are the very file the window reads and writes, so both always show the same names.
 
 Gradio is an optional extra:  pip install "dettato[web]"
 """
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import tempfile
@@ -18,13 +21,15 @@ import time
 import zipfile
 from pathlib import Path
 
-from .tuning import PROFILES, resolve
+from .tuning import DRUM_DETAIL, PROFILES, resolve
 
 MISSING = 'dettato: the web interface needs Gradio -  pip install "dettato[web]"'
 
 PREVIEW = "preview (no song picked yet)"
 
 DEFAULT = "profile default"          # what the dropdowns show for "leave it to the profile"
+
+STARTUP_KEY = "__startup__"          # reserved key in presets.json - the same one gui.STARTUP_KEY writes and reads
 
 _models: dict = {}                   # (device, thresholds) -> loaded Dettato, like the window's model_key
 
@@ -46,12 +51,110 @@ def _defaulted(value):
     return None if value in (None, "", DEFAULT) or value == 0 else value
 
 
-def _model_for(device, profile, notes, min_confidence, separation):
+def _model_for(device, profile, notes, min_confidence, separation, drum_detail=None):
     """The knobs of the page -> the warm model set."""
     return get_model(None if device in (None, "", "auto") else device,
                      resolve(profile=profile, notes=_defaulted(notes),
                              min_confidence=_defaulted(min_confidence),
-                             separation=_defaulted(separation)))
+                             separation=_defaulted(separation),
+                             drum_detail=None if drum_detail in (None, "", "normal") else drum_detail))
+
+
+# ------------------------------------------------------------------ presets (plain python, no Gradio - the window shares this file)
+def presets_path() -> Path:
+    """The presets.json the window reads and writes too: AppData on Windows, XDG config on Linux,
+    Application Support on macOS (the exact folders Qt's AppConfigLocation resolves to, without the Qt import)."""
+    if sys.platform == "win32":
+        base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    return base / "dettato" / "presets.json"
+
+
+def _read_presets(presets_file: str | Path = "") -> dict:
+    try:
+        return json.loads(Path(presets_file or presets_path()).read_text())
+    except (OSError, ValueError):
+        return {}                                         # no file yet (or a broken one): start without presets
+
+
+def _write_presets(all_: dict, presets_file: str | Path = ""):
+    target = Path(presets_file or presets_path())
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(all_, indent=1))
+
+
+def preset_names(presets_file: str | Path = "") -> list[str]:
+    """The saved names, without the startup marker (which is not a preset to pick)."""
+    return sorted(n for n in _read_presets(presets_file) if n != STARTUP_KEY)
+
+
+def preset_values(name: str, presets_file: str | Path = "") -> tuple | None:
+    """A saved preset as the page shows it: (device, profile, notes, min confidence, separation, drum detail, out).
+    None for a name that is not saved; keys a preset lacks (saved by an older version) keep the page's own defaults."""
+    p = _read_presets(presets_file).get(name)
+    if p is None:
+        return None
+    return (p.get("device") or "auto", p.get("profile") or "normal", p.get("notes") or DEFAULT,
+            p.get("confidence") or None, p.get("separation") or DEFAULT, p.get("drums") or "normal",
+            p.get("out") or "dettato_out")
+
+
+def preset_save(name: str, state: dict, presets_file: str | Path = "") -> str:
+    all_ = _read_presets(presets_file)
+    all_[name.strip()] = state
+    _write_presets(all_, presets_file)
+    return f"preset '{name.strip()}' saved to {presets_file or presets_path()}"
+
+
+def preset_delete(name: str, presets_file: str | Path = "") -> tuple[str, bool]:
+    """(message, was it the startup preset) - a startup marker on a gone preset must not linger."""
+    all_ = _read_presets(presets_file)
+    if name not in all_:
+        return f"preset '{name}' is not saved", False
+    del all_[name]
+    was = all_.get(STARTUP_KEY) == name
+    all_.pop(STARTUP_KEY, None)
+    _write_presets(all_, presets_file)
+    return f"preset '{name}' deleted" + (", including its startup mark" if was else ""), was
+
+
+def startup_mark(name: str, presets_file: str | Path = "") -> str:
+    all_ = _read_presets(presets_file)
+    if name not in all_:
+        return f"preset '{name}' is not saved - nothing marked"
+    all_[STARTUP_KEY] = name
+    _write_presets(all_, presets_file)
+    return f"preset '{name}' fills the fields on every page load"
+
+
+def startup_clear(presets_file: str | Path = "") -> str:
+    all_ = _read_presets(presets_file)
+    all_.pop(STARTUP_KEY, None)
+    _write_presets(all_, presets_file)
+    return "the next page load starts with the shipped values again"
+
+
+def startup_preset(presets_file: str | Path = "") -> str | None:
+    """The name ticked "use at startup", None if there is none - a marker whose preset was deleted straight
+    in the file is dropped here."""
+    all_ = _read_presets(presets_file)
+    name = all_.get(STARTUP_KEY)
+    if name is None:
+        return None
+    if name not in all_:
+        del all_[STARTUP_KEY]
+        _write_presets(all_, presets_file)
+        return None
+    return name
+
+
+def startup_values(presets_file: str | Path = "") -> tuple:
+    """(name, values) of the startup preset - what the page fills itself with when it opens."""
+    name = startup_preset(presets_file)
+    return name, preset_values(name, presets_file) if name else None
 
 
 def _attempt(model, path, out_dir, name=None):
@@ -210,7 +313,7 @@ def zip_results(midis, jss, out_dir="dettato_out", name="results"):
 
 
 def transcribe_batch(files=None, folder="", out_dir="dettato_out", device="auto",
-                     profile="normal", notes=None, min_confidence=None, separation=None,
+                     profile="normal", notes=None, min_confidence=None, separation=None, drum_detail=None,
                      progress=None):
     """The queue on the page: several picked files (a folder opened in the song dialog counts as its selected
     files, zips included), one song after the
@@ -224,7 +327,7 @@ def transcribe_batch(files=None, folder="", out_dir="dettato_out", device="auto"
         return ("FAILED " + ", ".join(problems) if problems else
                 "Pick one or more audio files (or a zip of them): open the folder they live in and select them all."), [], [], None
     try:
-        model = _model_for(device, profile, notes, min_confidence, separation)
+        model = _model_for(device, profile, notes, min_confidence, separation, drum_detail)
     except Exception as e:  # noqa: BLE001
         return f"FAILED {e!r}", [], [], None
 
@@ -252,7 +355,7 @@ def transcribe_batch(files=None, folder="", out_dir="dettato_out", device="auto"
 
 
 def transcribe_file(path, out_dir="dettato_out", device="auto", profile="normal",
-                    notes=None, min_confidence=None, separation=None):
+                    notes=None, min_confidence=None, separation=None, drum_detail=None):
     """The worker behind the page for ONE song - plain python (no Gradio), so tests and scripts can call it too.
 
     Returns (status, midi path, json path); on trouble (status, None, None) - the page shows the
@@ -261,7 +364,7 @@ def transcribe_file(path, out_dir="dettato_out", device="auto", profile="normal"
     if not path:
         return "Upload an audio file first.", None, None
     try:
-        model = _model_for(device, profile, notes, min_confidence, separation)
+        model = _model_for(device, profile, notes, min_confidence, separation, drum_detail)
     except Exception as e:  # noqa: BLE001
         return f"FAILED {e!r}", None, None
     err, midi, js = _attempt(model, path, out_dir)
@@ -270,9 +373,10 @@ def transcribe_file(path, out_dir="dettato_out", device="auto", profile="normal"
     return f"done on {model.device} -> {midi} + {js}", midi, js
 
 
-def build(root=""):
+def build(root="", presets_file=""):
     """The Gradio page: the same knobs as the window and the command line, side by side.
-    `root` is the folder whose files the page may serve (default: the home of the machine serving the page)."""
+    `root` is the folder whose files the page may serve (default: the home of the machine serving the page).
+    `presets_file` points the preset row at another presets.json (a test's temp folder); empty = the shared one."""
     import gradio as gr               # imported here: the CLI and the tests need no Gradio
     from .audio import EXTENSIONS     # the song dialog of the page shows its audio files (and zips), nothing else
 
@@ -294,9 +398,20 @@ def build(root=""):
                     notes = gr.Dropdown([DEFAULT, "less", "normal", "more"], value=DEFAULT, label="notes")
                     separation = gr.Dropdown([DEFAULT, "low", "normal", "high"], value=DEFAULT,
                                              label="stem separation")
-                min_conf = gr.Number(value=None, minimum=0.0, maximum=1.0, step=0.05,
-                                     label="min confidence (blank = profile default)")
+                with gr.Row():
+                    min_conf = gr.Number(value=None, minimum=0.0, maximum=1.0, step=0.05,
+                                         label="min confidence (blank = profile default)")
+                    drums = gr.Dropdown(list(DRUM_DETAIL), value="normal", label="drum detail",
+                                        info="60 ms apart / 40 ms / 20 ms - dense and max keep snare rolls, at more ghost hits")
                 out_dir = gr.Textbox(value="dettato_out", label="output folder (on this server)")
+                with gr.Row():
+                    preset = gr.Dropdown(preset_names(presets_file), value=None, label="preset (shared with the window)",
+                                         info="picking one fills the knobs, the device and the output folder")
+                    p_name = gr.Textbox(label="name", placeholder="name to save under", scale=2)
+                    p_save = gr.Button("save")
+                    p_del = gr.Button("delete")
+                p_default = gr.Checkbox(False, label="use at startup",
+                                        info="the picked preset fills every field whenever this page opens")
                 with gr.Row():
                     go = gr.Button("transcribe", variant="primary")
                     clear = gr.Button("clear")
@@ -306,10 +421,12 @@ def build(root=""):
                 js = gr.File(label="JSON summaries", file_count="multiple")
                 archive = gr.File(label="everything in one zip")
 
-        def run(picked, out_dir, device, profile, notes, min_conf, separation,
+        knobs = [device, profile, notes, min_conf, separation, drums, out_dir]
+
+        def run(picked, out_dir, device, profile, notes, min_conf, separation, drums,
                 progress=gr.Progress()):
             # one stack, one line per song in the status box
-            return transcribe_batch(_paths(picked), "", out_dir, device, profile, notes, min_conf, separation,
+            return transcribe_batch(_paths(picked), "", out_dir, device, profile, notes, min_conf, separation, drums,
                                     progress=lambda done, total, name: progress(
                                         done / max(total, 1), desc=f"{name} ({done}/{total})"))
 
@@ -317,12 +434,59 @@ def build(root=""):
             """the songs, the player, the status and the results back to empty - the knobs keep their settings"""
             return None, player_update(None), "", None, None, None
 
+        def fill(pick):
+            """the picked preset over the seven fields (an empty pick leaves them as they stand)"""
+            v = preset_values(pick, presets_file) if pick else None
+            if v is None:
+                return [gr.update()] * len(knobs)
+            return [gr.update(value=x) for x in v]
+
+        def save(p_name, device, profile, notes, min_conf, separation, drums, out_dir):
+            name = (p_name or "").strip()
+            if not name:
+                gr.Warning("type a name to save under first")
+                return gr.update()
+            gr.Info(preset_save(name, {"device": device, "out": out_dir, "profile": profile,
+                                       "notes": _defaulted(notes), "confidence": _defaulted(min_conf),
+                                       "separation": _defaulted(separation),
+                                       "drums": None if drums in (None, "", "normal") else drums}, presets_file))
+            return gr.update(choices=preset_names(presets_file), value=name)
+
+        def delete(pick):
+            if not pick:
+                gr.Warning("pick a preset to delete")
+                return gr.update(), gr.update()
+            msg, was = preset_delete(pick, presets_file)
+            gr.Info(msg)
+            return gr.update(choices=preset_names(presets_file), value=None), \
+                (gr.update(value=False) if was else gr.update())
+
+        def default_toggled(on, pick):
+            if on and not pick:
+                gr.Warning("pick a preset first, then tick 'use at startup'")
+                return gr.update(value=False)
+            gr.Info(startup_mark(pick, presets_file) if on else startup_clear(presets_file))
+            return gr.update(value=bool(on))
+
+        def page_open():
+            """a fresh page starts as saved: the startup preset fills its fields, or the shipped defaults stay"""
+            name, v = startup_values(presets_file)
+            if not name:
+                return [gr.update()] * (len(knobs) + 2)
+            return [gr.update(value=name), gr.update(value=True)] + [gr.update(value=x) for x in v]
+
         songs.change(player_update, songs, player)   # the song just picked starts the player at second zero
 
         play_picked.__annotations__["sel"] = gr.SelectData   # the hint gradio reads: this file imports gradio only here
         songs.select(play_picked, songs, player)     # a click on a loaded song plays it (change alone never fires here)
 
-        go.click(run, inputs=[songs, out_dir, device, profile, notes, min_conf, separation],
+        preset.change(fill, preset, knobs)
+        p_save.click(save, [p_name] + knobs, preset)
+        p_del.click(delete, preset, [preset, p_default])
+        p_default.change(default_toggled, [p_default, preset], p_default)
+        demo.load(page_open, None, [preset, p_default] + knobs)   # the browser asked for the page: replay the saved state
+
+        go.click(run, inputs=[songs, out_dir, device, profile, notes, min_conf, separation, drums],
                  outputs=[status, midi, js, archive])   # exactly the order transcribe_batch returns them in
         clear.click(wipe, None, [songs, player, status, midi, js, archive])
     return demo
