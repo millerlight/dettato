@@ -26,7 +26,27 @@ def window(app):
     return gui.Window("cpu")
 
 
+def neutral(w):
+    """Back to the shipped knob values - the window itself now opens on its own standard setting."""
+    w.notes.setCurrentText(gui.PROFILE_DEFAULT)
+    w.confidence.setValue(0.0)
+    w.separation.setCurrentText(gui.PROFILE_DEFAULT)
+    w.drums.setCurrentText("normal")
+    w.dynamics.setCurrentText("normal")
+
+
+def test_the_window_opens_with_the_standard_settings(app):
+    w = gui.Window("cpu")
+    assert (w.device.currentText(), w.profile.currentText(), w.notes.currentText(), w.confidence.value(),
+            w.separation.currentText(), w.drums.currentText(), w.dynamics.currentText()) \
+        == ("auto", "normal", "more", 0.8, "high", "max", "maxi")
+    assert Path(w.out_edit.text()).name == "dettato_out"
+    assert w.tuning() == {"keep_th": 0.3, "on_th": 0.8, "separation": 0.6, "min_gap_frames": 1, "drum_kit": 0.4,
+                          "orchestral_drum": 0.4, "timpani": 0.4, "drum_vel_gain": 2.3}
+
+
 def test_the_knobs_become_the_threshold_overrides(window):
+    neutral(window)
     window.profile.setCurrentText("clean")
     window.notes.setCurrentText("more")
     window.confidence.setValue(0.35)
@@ -35,6 +55,7 @@ def test_the_knobs_become_the_threshold_overrides(window):
 
 
 def test_a_untouched_knob_leaves_the_setting_to_the_profile(window):
+    neutral(window)
     window.profile.setCurrentText("clean")
     assert window.tuning() == {"keep_th": 0.5, "v2_th": 0.4}   # notes/confidence/separation all read "profile default"
 
@@ -46,6 +67,7 @@ def test_the_device_choice_offers_the_cpu_fallback(window):
 
 def test_the_drum_detail_knob_reaches_the_tuning_and_the_presets(tmp_path):
     w1 = gui.Window("cpu", tmp_path / "presets.json")
+    neutral(w1)                                                   # the untouched state the test is about: the shipped values
     w1.profile.setCurrentText("normal")
     assert w1.drums.currentText() == "normal" and w1.tuning() == {}        # untouched: the shipped drum behaviour
     w1.drums.setCurrentText("max")
@@ -58,6 +80,7 @@ def test_the_drum_detail_knob_reaches_the_tuning_and_the_presets(tmp_path):
 
 def test_the_drum_dynamics_knob_reaches_the_tuning_and_the_presets(tmp_path):
     w1 = gui.Window("cpu", tmp_path / "presets.json")
+    neutral(w1)                                                   # the untouched state the test is about: as the model sang
     assert w1.dynamics.currentText() == "normal" and w1.tuning() == {}   # untouched: as the model sang
     w1.dynamics.setCurrentText("wide")
     assert w1.tuning() == {"drum_vel_gain": 1.5}
@@ -233,10 +256,10 @@ def test_a_preset_marked_at_startup_fills_the_knobs_on_its_own(tmp_path):
     assert w2.preset.currentText() == "always" and w2.startup.isChecked()
     assert (w2.profile.currentText(), w2.drums.currentText()) == ("clean", "dense")
     assert w2.tuning() == w1.tuning()                     # the knobs came up exactly as saved
-    w2.startup.setChecked(False)                          # untick: the next start stays on the shipped values
+    w2.startup.setChecked(False)                          # untick: the next start is back on the window's standard values
     w3 = gui.Window("cpu", f)
     assert w3.preset.currentText() == "" and not w3.startup.isChecked()
-    assert (w3.profile.currentText(), w3.drums.currentText()) == ("normal", "normal")
+    assert (w3.profile.currentText(), w3.drums.currentText()) == ("normal", "max")
 
 
 def test_the_startup_marker_is_no_pickable_preset_and_dies_with_its_preset(tmp_path):

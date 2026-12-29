@@ -48,6 +48,11 @@ DRUMS = ("drum_kit", "orchestral_drum", "timpani", "router", "min_gap_frames", "
 SEPARATION_KEY = "separation"                                    # the multiplier for tau and tau2 together
 TH = TRANSCRIBER + EVIDENCE + GROUPER + DRUMS + (SEPARATION_KEY,)
 
+# the standard settings the window and the web page open with (the user's pick). The library, the CLI and the
+# profiles themselves keep shipping the author's values - only the two applications start on these knobs.
+APP_DEFAULTS = {"device": "auto", "profile": "normal", "notes": "more", "min_confidence": 0.8,
+                "separation": "high", "drum_detail": "max", "drum_dynamics": "maxi", "out": "dettato_out"}
+
 
 def resolve(profile: str | None = None, notes: str | None = None, min_confidence: float | None = None,
             separation: str | None = None, drum_detail: str | None = None, drum_dynamics: str | None = None, **extra) -> dict:

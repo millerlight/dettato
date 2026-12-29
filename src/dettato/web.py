@@ -21,7 +21,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from .tuning import DRUM_DETAIL, DRUM_DYNAMICS, PROFILES, resolve
+from .tuning import APP_DEFAULTS, DRUM_DETAIL, DRUM_DYNAMICS, PROFILES, resolve
 
 MISSING = 'dettato: the web interface needs Gradio -  pip install "dettato[web]"'
 
@@ -397,15 +397,15 @@ def build(root="", presets_file=""):
                 device = gr.Dropdown(["auto", "cpu", "cuda", "mps"], value="auto", label="device")
                 profile = gr.Dropdown(sorted(PROFILES), value="normal", label="profile")
                 with gr.Row():
-                    notes = gr.Dropdown([DEFAULT, "less", "normal", "more"], value=DEFAULT, label="notes")
-                    separation = gr.Dropdown([DEFAULT, "low", "normal", "high"], value=DEFAULT,
+                    notes = gr.Dropdown([DEFAULT, "less", "normal", "more"], value=APP_DEFAULTS["notes"], label="notes")
+                    separation = gr.Dropdown([DEFAULT, "low", "normal", "high"], value=APP_DEFAULTS["separation"],
                                              label="stem separation")
                 with gr.Row():
-                    min_conf = gr.Number(value=None, minimum=0.0, maximum=1.0, step=0.05,
+                    min_conf = gr.Number(value=APP_DEFAULTS["min_confidence"], minimum=0.0, maximum=1.0, step=0.05,
                                          label="min confidence (blank = profile default)")
-                    drums = gr.Dropdown(list(DRUM_DETAIL), value="normal", label="drum detail",
+                    drums = gr.Dropdown(list(DRUM_DETAIL), value=APP_DEFAULTS["drum_detail"], label="drum detail",
                                         info="60 ms apart / 40 ms / 20 ms - dense and max keep snare rolls, at more ghost hits")
-                    dyn = gr.Dropdown(list(DRUM_DYNAMICS), value="normal", label="drum dynamics",
+                    dyn = gr.Dropdown(list(DRUM_DYNAMICS), value=APP_DEFAULTS["drum_dynamics"], label="drum dynamics",
                                       info="wide x1.5 / wide+ x1.9 / maxi x2.3 around the track's own mean - soft "
                                            "hits softer, hard hits harder, the average loudness stays exactly")
                 out_dir = gr.Textbox(value="dettato_out", label="output folder (on this server)")

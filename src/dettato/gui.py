@@ -25,7 +25,7 @@ from .audio import EXTENSIONS
 from .hub import all_cached, bundled_dir
 from .cli import gather
 from .pipeline import Dettato, default_device, warm, write
-from .tuning import DRUM_DETAIL, DRUM_DYNAMICS, NOTES, PROFILES, SEPARATION, resolve
+from .tuning import APP_DEFAULTS, DRUM_DETAIL, DRUM_DYNAMICS, NOTES, PROFILES, SEPARATION, resolve
 
 PROFILE_DEFAULT = "profile default"
 STARTUP_KEY = "__startup__"          # reserved key in presets.json: the preset that fills the knobs at every window start
@@ -221,22 +221,25 @@ class Window(QMainWindow):
         self.profile.setCurrentText("normal")               # the shipped behaviour, like the CLI - alphabetically "catch" would come first
         self.notes = QComboBox()
         self.notes.addItems([PROFILE_DEFAULT] + list(NOTES))
+        self.notes.setCurrentText(APP_DEFAULTS["notes"])     # the window's standard setting, not the profile's
         self.confidence = QDoubleSpinBox()
         self.confidence.setRange(0.0, 0.99)              # the lowest value means "leave it to the profile"
         self.confidence.setSpecialValueText(PROFILE_DEFAULT)
         self.confidence.setSingleStep(0.05)
+        self.confidence.setValue(APP_DEFAULTS["min_confidence"])   # the window's standard setting
         self.confidence.setToolTip("how sure the transcriber must be about an onset; the velocities follow this anchor")
         self.separation = QComboBox()
         self.separation.addItems([PROFILE_DEFAULT] + list(SEPARATION))
+        self.separation.setCurrentText(APP_DEFAULTS["separation"])  # the window's standard setting
         self.drums = QComboBox()
-        self.drums.addItems(list(DRUM_DETAIL))                 # normal is first: the shipped behaviour
-        self.drums.setCurrentText("normal")
+        self.drums.addItems(list(DRUM_DETAIL))
+        self.drums.setCurrentText(APP_DEFAULTS["drum_detail"])      # the window's standard setting (shipped would be normal)
         self.drums.setToolTip("how many single strokes a drum track may keep: normal ships hits at least 60 ms apart;\n"
                               "dense takes them from 40 ms, max from 20 ms (fast passages, snare rolls) - each step\n"
                               "lowers the hit threshold a bit too, so more ghost hits appear")
         self.dynamics = QComboBox()
-        self.dynamics.addItems(list(DRUM_DYNAMICS))                # normal is first: as the model sang
-        self.dynamics.setCurrentText("normal")
+        self.dynamics.addItems(list(DRUM_DYNAMICS))
+        self.dynamics.setCurrentText(APP_DEFAULTS["drum_dynamics"])  # the window's standard setting (shipped would be normal)
         self.dynamics.setToolTip("how wide the drum track's dynamic range is written: the model crowds its\n"
                                  "velocities into the middle-high (most land in MIDI 90..118). wide spreads them\n"
                                  "around the track's own mean by x1.5, wide+ by x1.9, maxi by x2.3 - soft hits get\n"
